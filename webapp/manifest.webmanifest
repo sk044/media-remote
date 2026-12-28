@@ -1,0 +1,16 @@
+{
+  "name": "Media Remote",
+  "short_name": "MediaRemote",
+  "description": "Control desktop browser media (YouTube Music and more) from your phone over Wi-Fi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

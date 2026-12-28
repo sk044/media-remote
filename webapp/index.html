@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="media-remote-app" content="true" />
+  <title>Media Remote — Same-Wi-Fi Browser Controller</title>
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <!-- Landing Mode Picker -->
+    <section id="view-landing" class="view">
+      <header class="brand-header">
+        <img class="brand-logo" src="/icons/icon.svg" alt="" width="48" height="48" />
+        <div>
+          <h1>Media Remote</h1>
+          <p class="subtitle">Control desktop browser playback from your phone over Wi-Fi</p>
+        </div>
+      </header>
+
+      <div class="mode-grid">
+        <button id="btn-choose-host" type="button" class="mode-card">
+          <span class="mode-eyebrow">Desktop / Chromebook</span>
+          <h2>Host This Browser</h2>
+          <p>Share YouTube Music playback controls from this computer with your phone. Remote control is opt-in and off by default.</p>
+          <span class="mode-cta">Open Host Mode →</span>
+        </button>
+
+        <button id="btn-choose-remote" type="button" class="mode-card mode-card-accent">
+          <span class="mode-eyebrow">Phone / Tablet</span>
+          <h2>Control Another Device</h2>
+          <p>Enter a 6-character pairing code or scan the host QR code to play, pause, skip, seek, and adjust volume.</p>
+          <span class="mode-cta">Open Remote Mode →</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Desktop Host Mode -->
+    <section id="view-host" class="view" hidden>
+      <header class="topbar">
+        <button id="btn-host-back" type="button" class="btn btn-ghost">← Back</button>
+        <h2>Host Mode</h2>
+        <span class="spacer"></span>
+      </header>
+
+      <div class="status-row">
+        <span id="pill-server" class="pill" data-status="warn">Wi-Fi Server: Connecting…</span>
+        <span id="pill-extension" class="pill" data-status="warn">Extension: Checking…</span>
+        <span id="pill-media" class="pill" data-status="warn">Tab: Waiting…</span>
+      </div>
+
+      <div class="card optin-card">
+        <div class="optin-text">
+          <strong id="host-enable-label">Remote control is PAUSED (opt-in)</strong>
+          <p>When OFF, connected phones can see status but every playback command is blocked.</p>
+        </div>
+        <label class="switch" aria-label="Enable remote control">
+          <input id="host-enable-toggle" type="checkbox" />
+          <span class="switch-track"></span>
+        </label>
+      </div>
+
+      <div class="host-columns">
+        <div class="card pairing-card">
+          <h3>Pair Your Phone</h3>
+          <div class="qr-frame">
+            <img id="host-qr-img" alt="Scan QR code to open Remote Mode" width="180" height="180" />
+          </div>
+          <div class="code-display">
+            <span class="code-label">Pairing Code</span>
+            <strong id="host-room-code">------</strong>
+          </div>
+          <div class="share-row">
+            <input id="host-share-url" type="text" readonly aria-label="LAN pairing URL" />
+            <button id="btn-copy-url" type="button" class="btn btn-secondary">Copy</button>
+          </div>
+        </div>
+
+        <div class="host-right-col">
+          <div class="card now-playing-mini">
+            <div class="card-head">
+              <h3>Now Playing</h3>
+              <span id="host-np-state" class="transport-tag">Idle</span>
+            </div>
+            <div class="np-mini-body">
+              <img id="host-np-art" class="np-mini-art" alt="Album art" hidden />
+              <div class="np-mini-meta">
+                <strong id="host-np-title">No media tab detected</strong>
+                <p id="host-np-artist">Open music.youtube.com in another tab on this browser.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="card remotes-card">
+            <h3>Connected Remotes</h3>
+            <ul id="host-remotes-list" class="remotes-list"></ul>
+          </div>
+        </div>
+      </div>
+
+      <details class="card setup-drawer">
+        <summary>How to install the Desktop Extension (Chrome / Chromebook / Edge / Brave / Firefox)</summary>
+        <ol class="setup-steps">
+          <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code> / <code>brave://extensions</code>).</li>
+          <li>Toggle <strong>Developer mode</strong> ON (top-right). No Chrome Developer account or fee required.</li>
+          <li>Click <strong>Load unpacked</strong> and select the <code>extension/</code> folder from this project.</li>
+          <li>Open <a href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">music.youtube.com</a> in a tab — the pills above will turn green automatically.</li>
+          <li><em>Firefox:</em> open <code>about:debugging#/runtime/this-firefox</code> → <strong>Load Temporary Add-on</strong> → pick <code>extension/manifest.firefox.json</code> (renamed to <code>manifest.json</code> or see README).</li>
+        </ol>
+      </details>
+    </section>
+
+    <!-- Phone Remote Mode -->
+    <section id="view-remote" class="view remote-shell" hidden>
+      <header class="topbar">
+        <button id="btn-remote-back" type="button" class="btn btn-ghost">← Back</button>
+        <span id="remote-room-badge" class="room-badge">Remote</span>
+        <span id="remote-transport-badge" class="transport-tag">Wi-Fi Relay</span>
+      </header>
+
+      <div id="remote-join-card" class="card join-card">
+        <h2>Connect to Host</h2>
+        <p class="subtitle">Enter the 6-character code shown on your desktop browser.</p>
+        <form id="remote-join-form" class="join-form">
+          <input
+            id="remote-code-input"
+            type="text"
+            maxlength="6"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="ABC234"
+            aria-label="6-character room code"
+            required
+          />
+          <button type="submit" class="btn btn-primary btn-lg">Connect</button>
+        </form>
+        <p id="remote-join-error" class="form-error" role="alert" hidden></p>
+      </div>
+
+      <div id="remote-player-card" class="card player-card" hidden>
+        <div id="remote-status-banner" class="status-banner" role="status" hidden></div>
+
+        <div class="artwork-wrap">
+          <img id="remote-artwork" class="artwork-img" alt="Current track artwork" hidden />
+          <div id="remote-artwork-fallback" class="artwork-fallback" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="64" height="64">
+              <circle cx="32" cy="32" r="24" fill="none" stroke="currentColor" stroke-width="3" opacity="0.45"/>
+              <polygon points="27,21 45,32 27,43" fill="currentColor"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="track-info">
+          <h2 id="remote-track-title">Nothing playing</h2>
+          <p id="remote-track-artist">Open YouTube Music on your desktop</p>
+        </div>
+
+        <div class="timeline">
+          <input id="remote-seek" class="slider" type="range" min="0" max="100" value="0" aria-label="Seek track position" />
+          <div class="time-labels">
+            <span id="remote-time-current">0:00</span>
+            <span id="remote-time-duration">0:00</span>
+          </div>
+        </div>
+
+        <div class="controls-row">
+          <button id="btn-prev" type="button" class="ctrl-btn" aria-label="Previous track">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+
+          <button id="btn-play-pause" type="button" class="ctrl-btn ctrl-btn-primary" aria-label="Play">
+            <svg id="icon-play" viewBox="0 0 24 24" width="32" height="32"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+            <svg id="icon-pause" viewBox="0 0 24 24" width="32" height="32" hidden><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+          </button>
+
+          <button id="btn-next" type="button" class="ctrl-btn" aria-label="Next track">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+          </button>
+        </div>
+
+        <div class="volume-row">
+          <button id="btn-mute" type="button" class="btn btn-secondary btn-sm" aria-label="Toggle mute">100%</button>
+          <input id="remote-volume" class="slider" type="range" min="0" max="100" value="100" aria-label="Volume" />
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
