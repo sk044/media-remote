@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Media Remote Bridge</title>
+  <style>
+    body {
+      margin: 0;
+      width: 300px;
+      padding: 16px;
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .head img {
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+    }
+    .head h1 {
+      margin: 0;
+      font-size: 15px;
+    }
+    .card {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .status {
+      color: #cbd5e1;
+      margin: 0 0 10px;
+    }
+    .status strong {
+      color: #f8fafc;
+    }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      color: #fff;
+      background: linear-gradient(135deg, #6366f1, #ec4899);
+    }
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .msg {
+      margin: 8px 0 0;
+      font-size: 12px;
+      color: #86efac;
+    }
+    .msg.error {
+      color: #fca5a5;
+    }
+    .hint {
+      margin: 0;
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <img src="icons/icon-48.png" alt="" />
+    <h1>Media Remote Bridge</h1>
+  </div>
+
+  <div class="card">
+    <p id="status" class="status">Checking current tab…</p>
+    <button id="btn-enable" type="button" class="btn" disabled>Enable on this LAN site</button>
+    <p id="feedback" class="msg" hidden></p>
+  </div>
+
+  <p class="hint">Works automatically on <code>localhost</code> and <code>127.0.0.1</code>. For LAN Wi-Fi URLs (like <code>192.168.x.x</code>), click above once while on your Media Remote Host tab.</p>
+
+  <script src="popup.js"></script>
+</body>
+</html>

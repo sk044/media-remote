@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server/index.js",
     "start:lan": "HOST=0.0.0.0 node server/index.js",
+    "pack:chrome": "node scripts/pack-chrome.mjs",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

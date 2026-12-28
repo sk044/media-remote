@@ -23,6 +23,8 @@
   }
 
   if (!isMediaRemotePage()) return;
+  if (window.__mediaRemoteBridgeInjected) return;
+  window.__mediaRemoteBridgeInjected = true;
 
   let port = null;
 

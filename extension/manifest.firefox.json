@@ -4,11 +4,29 @@
   "version": "1.0.0",
   "description": "Bridges browser media tabs (starting with YouTube Music) to your local Media Remote webapp over Wi-Fi.",
   "icons": {
-    "48": "icons/icon.svg",
-    "96": "icons/icon.svg"
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
-  "permissions": ["tabs"],
-  "host_permissions": ["https://music.youtube.com/*"],
+  "action": {
+    "default_title": "Media Remote Bridge",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "permissions": ["tabs", "scripting"],
+  "host_permissions": [
+    "https://music.youtube.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
   "background": {
     "scripts": ["background.js"],
     "type": "module"
@@ -20,7 +38,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://*/*", "https://*/*"],
+      "matches": ["http://localhost/*", "http://127.0.0.1/*"],
       "js": ["content-webapp.js"],
       "run_at": "document_idle"
     }

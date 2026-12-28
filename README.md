@@ -22,13 +22,18 @@ npm run start:lan
 
 > **Note:** LAN mode has no account login beyond the 6-character pairing code and the desktop Host **Enable Remote Control** switch. Use `npm start` if you want to bind strictly to `127.0.0.1`.
 
-## Installing the Companion Extension (Free, No Developer Account Needed)
+## Installing the Companion Extension
 
-### Chrome / Chromebook / Edge / Brave / Vivaldi
+### Chrome / Chromebook / Edge / Brave / Vivaldi (Unpacked — Instant Testing)
 1. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 2. Toggle **Developer mode** ON in the top-right corner.
 3. Click **Load unpacked** and select the `extension/` folder in this repository.
 4. Open `https://music.youtube.com` in one tab (refresh if it was already open before loading the extension) and open your Media Remote webapp in another tab, then choose **Host This Browser**.
+   - On `localhost` / `127.0.0.1`, the extension connects automatically.
+   - If you open Host Mode via a LAN IP (like `http://192.168.x.x:3000` on your Chromebook), click the **Media Remote Bridge** icon in Chrome's toolbar once and choose **Enable on this LAN site**.
+
+### Chrome Web Store Publishing (Optional)
+Run `npm run pack:chrome` to build `dist/media-remote-chrome-v1.0.0.zip`, then follow [docs/chrome-web-store/LISTING.md](docs/chrome-web-store/LISTING.md) for icons, `1280x800` screenshots, and copy-paste permission justifications.
 
 ### Firefox (Desktop)
 1. Open `about:debugging#/runtime/this-firefox`.
