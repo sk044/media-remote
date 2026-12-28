@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ROOM_CODE_ALPHABET,
+  ERROR_CODES,
+  generateRoomCode,
+  normalizeRoomCode,
+  validateCommand,
+  normalizeMediaState,
+  createEmptyMediaState,
+  parseMessage,
+} from '../shared/protocol.js';
+
+test('generateRoomCode returns 6 unambiguous characters', () => {
+  const code = generateRoomCode();
+  assert.equal(code.length, 6);
+  for (const ch of code) {
+    assert.ok(ROOM_CODE_ALPHABET.includes(ch), `unexpected char ${ch}`);
+  }
+});
+
+test('normalizeRoomCode trims, uppercases, and rejects invalid characters', () => {
+  assert.equal(normalizeRoomCode(' ab23cd '), 'AB23CD');
+  assert.equal(normalizeRoomCode('AB01OL'), null);
+  assert.equal(normalizeRoomCode('SHORT'), null);
+  assert.equal(normalizeRoomCode(123456), null);
+});
+
+test('validateCommand accepts valid actions and clamps/rejects invalid payloads', () => {
+  assert.deepEqual(validateCommand({ action: 'play' }), { ok: true, command: { action: 'play' } });
+  assert.deepEqual(validateCommand({ action: 'seek', value: 42.5 }), { ok: true, command: { action: 'seek', value: 42.5 } });
+  assert.deepEqual(validateCommand({ action: 'setVolume', value: 1.5 }), { ok: true, command: { action: 'setVolume', value: 1 } });
+  assert.deepEqual(validateCommand({ action: 'setVolume', value: -0.4 }), { ok: true, command: { action: 'setVolume', value: 0 } });
+
+  const badSeekNeg = validateCommand({ action: 'seek', value: -5 });
+  assert.equal(badSeekNeg.ok, false);
+  assert.equal(badSeekNeg.code, ERROR_CODES.INVALID_COMMAND);
+
+  const badSeekNaN = validateCommand({ action: 'seek', value: Number.NaN });
+  assert.equal(badSeekNaN.ok, false);
+  assert.equal(badSeekNaN.code, ERROR_CODES.INVALID_COMMAND);
+
+  const badVol = validateCommand({ action: 'setVolume', value: 'loud' });
+  assert.equal(badVol.ok, false);
+  assert.equal(badVol.code, ERROR_CODES.INVALID_COMMAND);
+
+  const badAction = validateCommand({ action: 'deleteEverything' });
+  assert.equal(badAction.ok, false);
+  assert.equal(badAction.code, ERROR_CODES.INVALID_COMMAND);
+});
+
+test('normalizeMediaState sanitizes missing and out-of-range fields', () => {
+  const state = normalizeMediaState({
+    available: true,
+    adapter: 'youtube-music',
+    title: 'Song',
+    artist: 'Artist',
+    currentTime: -10,
+    duration: Number.NaN,
+    volume: 3,
+    isPlaying: 1,
+    muted: 0,
+  });
+  assert.equal(state.available, true);
+  assert.equal(state.currentTime, 0);
+  assert.equal(state.duration, 0);
+  assert.equal(state.volume, 1);
+  assert.equal(state.isPlaying, true);
+  assert.equal(state.muted, false);
+  assert.equal(createEmptyMediaState('NO_MEDIA_TAB').reason, 'NO_MEDIA_TAB');
+});
+
+test('parseMessage rejects malformed JSON and non-object payloads', () => {
+  assert.equal(parseMessage('{bad').ok, false);
+  assert.equal(parseMessage('[]').ok, false);
+  assert.equal(parseMessage('{"type":"ping"}').ok, true);
+});

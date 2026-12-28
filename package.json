@@ -1,0 +1,18 @@
+{
+  "name": "media-remote",
+  "version": "1.0.0",
+  "description": "Same-Wi-Fi browser media remote for YouTube Music and desktop browsers",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "start:lan": "HOST=0.0.0.0 node server/index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.4"
+  }
+}
