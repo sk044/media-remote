@@ -1,0 +1,187 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import QRCode from 'qrcode';
+import { RoomManager } from './room-manager.js';
+import { getLanIps, buildSuggestedOrigin } from './network.js';
+import { ERROR_CODES, MSG_TYPES, parseMessage } from '../shared/protocol.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ROOT = path.resolve(__dirname, '..');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function serveFileSafe(res, baseDir, relPath) {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, `.${relPath}`);
+  if (resolvedTarget !== resolvedBase && !resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+
+  let stat;
+  try {
+    stat = fs.statSync(resolvedTarget);
+  } catch {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+
+  const finalPath = stat.isDirectory() ? path.join(resolvedTarget, 'index.html') : resolvedTarget;
+  try {
+    const content = fs.readFileSync(finalPath);
+    const ext = path.extname(finalPath).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+    });
+    res.end(content);
+  } catch {
+    res.writeHead(404);
+    res.end('Not Found');
+  }
+}
+
+export function createMediaRemoteServer({
+  host = process.env.HOST || '127.0.0.1',
+  port = Number(process.env.PORT || 3000),
+  webappDir = path.join(DEFAULT_ROOT, 'webapp'),
+  sharedDir = path.join(DEFAULT_ROOT, 'shared'),
+  networkInterfacesFn,
+} = {}) {
+  const roomManager = new RoomManager();
+  let actualPort = port;
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+      const pathname = decodeURIComponent(url.pathname);
+
+      if (pathname === '/api/health') {
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (pathname === '/api/network-info') {
+        const lanIps = getLanIps(networkInterfacesFn ? networkInterfacesFn() : undefined);
+        const suggestedOrigin = buildSuggestedOrigin({ host, port: actualPort, lanIps });
+        sendJson(res, 200, { host, port: actualPort, lanIps, suggestedOrigin });
+        return;
+      }
+
+      if (pathname === '/api/qr') {
+        const text = (url.searchParams.get('text') || '').trim();
+        if (!text || text.length > 512) {
+          sendJson(res, 400, { error: 'Query parameter "text" must be 1..512 characters' });
+          return;
+        }
+        const svg = await QRCode.toString(text, {
+          type: 'svg',
+          margin: 1,
+          color: { dark: '#0f172a', light: '#ffffff' },
+        });
+        res.writeHead(200, {
+          'Content-Type': 'image/svg+xml; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(svg);
+        return;
+      }
+
+      if (pathname === '/shared/protocol.js') {
+        serveFileSafe(res, sharedDir, '/protocol.js');
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405);
+        res.end('Method Not Allowed');
+        return;
+      }
+
+      const filePath = pathname === '/' ? '/index.html' : pathname;
+      serveFileSafe(res, webappDir, filePath);
+    } catch {
+      res.writeHead(400);
+      res.end('Bad Request');
+    }
+  });
+
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    const peer = {
+      send(obj) {
+        if (ws.readyState === ws.OPEN) {
+          ws.send(JSON.stringify(obj));
+        }
+      },
+      close(code, reason) {
+        ws.close(code, reason);
+      },
+    };
+
+    ws.on('message', (data) => {
+      const parsed = parseMessage(data.toString('utf8'));
+      if (!parsed.ok) {
+        peer.send({ type: MSG_TYPES.ERROR, code: ERROR_CODES.INVALID_MESSAGE, message: parsed.message });
+        return;
+      }
+      roomManager.handleMessage(peer, parsed.data);
+    });
+
+    ws.on('close', () => {
+      roomManager.handleDisconnect(peer);
+    });
+  });
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
+        const addr = server.address();
+        actualPort = typeof addr === 'object' && addr ? addr.port : port;
+        const lanIps = getLanIps(networkInterfacesFn ? networkInterfacesFn() : undefined);
+        const suggestedOrigin = buildSuggestedOrigin({ host, port: actualPort, lanIps });
+        resolve({ host, port: actualPort, lanIps, suggestedOrigin });
+      });
+    });
+  }
+
+  function stop() {
+    return new Promise((resolve) => {
+      for (const client of wss.clients) {
+        client.terminate();
+      }
+      wss.close(() => {
+        server.close(() => resolve());
+      });
+    });
+  }
+
+  return { server, wss, roomManager, start, stop };
+}
