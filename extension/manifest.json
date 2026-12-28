@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Media Remote Bridge",
+  "version": "1.0.0",
+  "description": "Bridges browser media tabs (starting with YouTube Music) to your local Media Remote webapp over Wi-Fi.",
+  "permissions": ["tabs"],
+  "host_permissions": ["https://music.youtube.com/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*"],
+      "js": ["content-ytm.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content-webapp.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["adapters/base.js", "adapters/youtube-music.js"],
+      "matches": ["https://music.youtube.com/*"]
+    }
+  ]
+}
