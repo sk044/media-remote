@@ -74,3 +74,37 @@ test('HTTP endpoints (/api/health, /api/network-info, /api/qr, /shared/protocol.
     await app.stop();
   }
 });
+
+test('/api/network-info prefers Render/public HTTPS origin and x-forwarded-proto over internal LAN IPs', async () => {
+  const app = createMediaRemoteServer({
+    host: '127.0.0.1',
+    port: 0,
+    publicOrigin: 'https://media-remote-sk044.onrender.com/',
+    sharedDir: path.join(rootDir, 'shared'),
+  });
+  const info = await app.start();
+  try {
+    const net = await fetch(`http://127.0.0.1:${info.port}/api/network-info`).then((r) => r.json());
+    assert.equal(net.suggestedOrigin, 'https://media-remote-sk044.onrender.com');
+    assert.equal(net.lanReachable, true);
+  } finally {
+    await app.stop();
+  }
+
+  const proxyApp = createMediaRemoteServer({
+    host: '127.0.0.1',
+    port: 0,
+    publicOrigin: '',
+    sharedDir: path.join(rootDir, 'shared'),
+  });
+  const proxyInfo = await proxyApp.start();
+  try {
+    const net = await fetch(`http://127.0.0.1:${proxyInfo.port}/api/network-info`, {
+      headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'media-remote-sk044.onrender.com' },
+    }).then((r) => r.json());
+    assert.equal(net.suggestedOrigin, 'https://media-remote-sk044.onrender.com');
+    assert.equal(net.lanReachable, true);
+  } finally {
+    await proxyApp.stop();
+  }
+});

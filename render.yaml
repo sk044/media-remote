@@ -1,0 +1,17 @@
+# Render Blueprint — Free Tier Web + WebSocket deployment
+# Docs: https://docs.render.com/blueprint-spec
+services:
+  - type: web
+    name: media-remote-sk044
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0

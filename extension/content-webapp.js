@@ -1,25 +1,13 @@
 (() => {
   const NS = 'media-remote:ext';
   const VERSION = '1.0.0';
+  const ALLOWED_ORIGINS = new Set(['https://media-remote-sk044.onrender.com']);
   const extApi = globalThis.chrome || globalThis.browser;
   if (!extApi?.runtime?.connect) return;
 
-  function isLocalOrLanHost(host) {
-    return (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      host === '[::1]' ||
-      host.endsWith('.local') ||
-      host.startsWith('192.168.') ||
-      host.startsWith('10.') ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-    );
-  }
-
   function isMediaRemotePage() {
     const hasAppMeta = Boolean(document.querySelector('meta[name="media-remote-app"][content="true"]'));
-    return hasAppMeta && isLocalOrLanHost(window.location.hostname);
+    return hasAppMeta && ALLOWED_ORIGINS.has(window.location.origin);
   }
 
   if (!isMediaRemotePage()) return;

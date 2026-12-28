@@ -68,6 +68,7 @@ function serveFileSafe(res, baseDir, relPath) {
 export function createMediaRemoteServer({
   host = process.env.HOST || '127.0.0.1',
   port = Number(process.env.PORT || 3000),
+  publicOrigin = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || '',
   webappDir = path.join(DEFAULT_ROOT, 'webapp'),
   sharedDir = path.join(DEFAULT_ROOT, 'shared'),
   networkInterfacesFn,
@@ -87,8 +88,22 @@ export function createMediaRemoteServer({
 
       if (pathname === '/api/network-info') {
         const lanIps = getLanIps(networkInterfacesFn ? networkInterfacesFn() : undefined);
-        const suggestedOrigin = buildSuggestedOrigin({ host, port: actualPort, lanIps });
-        const lanReachable = isLanReachable(host, lanIps);
+        const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+        const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        const normalizedPublic = typeof publicOrigin === 'string' ? publicOrigin.trim().replace(/\/+$/, '') : '';
+
+        let suggestedOrigin;
+        let lanReachable;
+        if (normalizedPublic) {
+          suggestedOrigin = normalizedPublic;
+          lanReachable = true;
+        } else if (forwardedProto === 'https' && forwardedHost) {
+          suggestedOrigin = `https://${forwardedHost}`;
+          lanReachable = true;
+        } else {
+          suggestedOrigin = buildSuggestedOrigin({ host, port: actualPort, lanIps });
+          lanReachable = isLanReachable(host, lanIps);
+        }
         sendJson(res, 200, { host, port: actualPort, lanIps, suggestedOrigin, lanReachable });
         return;
       }

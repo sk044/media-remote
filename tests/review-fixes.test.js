@@ -14,15 +14,16 @@ import { MSG_TYPES } from '../shared/protocol.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function runContentWebapp({ hostname, hasMetaTag }) {
+function runContentWebapp({ origin, hasMetaTag }) {
   const code = fs.readFileSync(path.join(root, 'extension/content-webapp.js'), 'utf8');
   const winListeners = [];
   const posted = [];
   let connectCount = 0;
   let disconnectCb = null;
 
+  const url = new URL(origin);
   const win = {
-    location: { hostname, origin: `http://${hostname}:3000` },
+    location: { hostname: url.hostname, origin: url.origin },
     addEventListener(type, fn) { if (type === 'message') winListeners.push(fn); },
     postMessage(msg) { posted.push(msg); },
   };
@@ -52,26 +53,26 @@ function runContentWebapp({ hostname, hasMetaTag }) {
   return { dispatchPing, posted, getConnectCount: () => connectCount, triggerDisconnect: () => disconnectCb?.() };
 }
 
-test('Critical #1 & Important #12: content-webapp requires BOTH LAN/local host AND app meta tag, supports [::1], and notifies disconnect', () => {
+test('Critical #1 & Important #12: content-webapp requires BOTH exact hosted origin AND app meta tag, and notifies disconnect', () => {
   // Public site spoofing meta tag -> MUST be blocked
-  const evil = runContentWebapp({ hostname: 'evil.example.com', hasMetaTag: true });
+  const evil = runContentWebapp({ origin: 'https://evil.example.com', hasMetaTag: true });
   evil.dispatchPing();
   assert.equal(evil.getConnectCount(), 0);
   assert.equal(evil.posted.length, 0);
 
-  // Unrelated local site without meta tag -> MUST be blocked
-  const otherLocal = runContentWebapp({ hostname: '192.168.1.50', hasMetaTag: false });
-  otherLocal.dispatchPing();
-  assert.equal(otherLocal.getConnectCount(), 0);
+  // Allowed origin without meta tag -> MUST be blocked
+  const noMeta = runContentWebapp({ origin: 'https://media-remote-sk044.onrender.com', hasMetaTag: false });
+  noMeta.dispatchPing();
+  assert.equal(noMeta.getConnectCount(), 0);
 
-  // Legit IPv6 loopback [::1] with meta tag -> allowed & disconnect notifies page
-  const v6 = runContentWebapp({ hostname: '[::1]', hasMetaTag: true });
-  v6.dispatchPing();
-  assert.equal(v6.getConnectCount(), 1);
-  assert.equal(v6.posted.at(-1)?.type, 'pong');
+  // Exact hosted Render origin with meta tag -> allowed & disconnect notifies page
+  const hosted = runContentWebapp({ origin: 'https://media-remote-sk044.onrender.com', hasMetaTag: true });
+  hosted.dispatchPing();
+  assert.equal(hosted.getConnectCount(), 1);
+  assert.equal(hosted.posted.at(-1)?.type, 'pong');
 
-  v6.triggerDisconnect();
-  assert.equal(v6.posted.at(-1)?.type, 'ext-disconnected');
+  hosted.triggerDisconnect();
+  assert.equal(hosted.posted.at(-1)?.type, 'ext-disconnected');
 });
 
 test('Important #12: ExtensionBridge marks disconnected on ext-disconnected message', () => {

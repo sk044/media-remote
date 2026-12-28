@@ -11,29 +11,32 @@ Starts with **YouTube Music** (`https://music.youtube.com`) via a pluggable Site
 - **Cross-Browser Manifest V3 Extension:** Works unpacked (free, no Chrome Developer account needed) across Chrome, Chromebook, Edge, Brave, Opera, Vivaldi, and Firefox.
 - **Hybrid Same-Wi-Fi Transport:** Pairs via local WebSockets and automatically upgrades to a direct LAN WebRTC DataChannel (`Wi-Fi P2P`) with seamless WebSocket fallback (`Wi-Fi Relay`).
 
-## Quick Start (Same Wi-Fi)
+## Hosted Deployment (Render — Free Tier, No Local Server Needed)
+
+This repo includes a ready-to-deploy [`render.yaml`](render.yaml) Blueprint:
+1. Open [Render Dashboard → New Blueprint Instance](https://dashboard.render.com/blueprint/new).
+2. Connect the `sk044/media-remote` GitHub repository and click **Apply**.
+3. Render deploys the webapp + WebSocket signaling/relay at `https://media-remote-sk044.onrender.com`. Once paired, commands automatically upgrade to direct **Wi-Fi P2P (WebRTC)** over your local network.
+
+## Optional Local LAN Development
 
 ```bash
 npm install
 npm run start:lan
 ```
 
-`npm run start:lan` binds to `HOST=0.0.0.0` (port `3000` by default) and prints both your loopback URL (`http://127.0.0.1:3000`) and your LAN Wi-Fi URL (`http://<LAN_IP>:3000`).
-
-> **Note:** LAN mode has no account login beyond the 6-character pairing code and the desktop Host **Enable Remote Control** switch. Use `npm start` if you want to bind strictly to `127.0.0.1`.
+`npm run start:lan` binds to `HOST=0.0.0.0` (port `3000` by default). Use `npm start` to bind to `127.0.0.1`.
 
 ## Installing the Companion Extension
 
-### Chrome / Chromebook / Edge / Brave / Vivaldi (Unpacked — Instant Testing)
+### Chrome Web Store (Recommended)
+Run `npm run pack:chrome` to build `dist/media-remote-chrome-v1.0.0.zip`, then follow [docs/chrome-web-store/LISTING.md](docs/chrome-web-store/LISTING.md) to publish as **Unlisted** or **Public**.
+
+### Chrome / Chromebook / Edge / Brave / Vivaldi (Unpacked)
 1. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 2. Toggle **Developer mode** ON in the top-right corner.
 3. Click **Load unpacked** and select the `extension/` folder in this repository.
-4. Open `https://music.youtube.com` in one tab (refresh if it was already open before loading the extension) and open your Media Remote webapp in another tab, then choose **Host This Browser**.
-   - On `localhost` / `127.0.0.1`, the extension connects automatically.
-   - If you open Host Mode via a LAN IP (like `http://192.168.x.x:3000` on your Chromebook), click the **Media Remote Bridge** icon in Chrome's toolbar once and choose **Enable on this LAN site**.
-
-### Chrome Web Store Publishing (Optional)
-Run `npm run pack:chrome` to build `dist/media-remote-chrome-v1.0.0.zip`, then follow [docs/chrome-web-store/LISTING.md](docs/chrome-web-store/LISTING.md) for icons, `1280x800` screenshots, and copy-paste permission justifications.
+4. Open `https://music.youtube.com` in one tab (refresh if already open) and click the **Media Remote Bridge** toolbar icon to open Host Mode.
 
 ### Firefox (Desktop)
 1. Open `about:debugging#/runtime/this-firefox`.
