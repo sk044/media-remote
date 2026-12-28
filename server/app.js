@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { RoomManager } from './room-manager.js';
-import { getLanIps, buildSuggestedOrigin } from './network.js';
+import { getLanIps, buildSuggestedOrigin, isLanReachable } from './network.js';
 import { ERROR_CODES, MSG_TYPES, parseMessage } from '../shared/protocol.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -88,7 +88,8 @@ export function createMediaRemoteServer({
       if (pathname === '/api/network-info') {
         const lanIps = getLanIps(networkInterfacesFn ? networkInterfacesFn() : undefined);
         const suggestedOrigin = buildSuggestedOrigin({ host, port: actualPort, lanIps });
-        sendJson(res, 200, { host, port: actualPort, lanIps, suggestedOrigin });
+        const lanReachable = isLanReachable(host, lanIps);
+        sendJson(res, 200, { host, port: actualPort, lanIps, suggestedOrigin, lanReachable });
         return;
       }
 
@@ -130,7 +131,7 @@ export function createMediaRemoteServer({
     }
   });
 
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 
   wss.on('connection', (ws) => {
     const peer = {
@@ -151,6 +152,10 @@ export function createMediaRemoteServer({
         return;
       }
       roomManager.handleMessage(peer, parsed.data);
+    });
+
+    ws.on('error', () => {
+      roomManager.handleDisconnect(peer);
     });
 
     ws.on('close', () => {

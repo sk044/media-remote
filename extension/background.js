@@ -58,16 +58,36 @@ export function createBackgroundRouter({
   }
 
   async function refreshMediaTabs() {
-    const tabs = await queryMediaTabs();
+    let tabs = [];
+    try {
+      tabs = await queryMediaTabs();
+    } catch {
+      return;
+    }
+    const activeIds = new Set();
     for (const tab of tabs) {
       if (typeof tab?.id !== 'number') continue;
+      activeIds.add(tab.id);
       try {
         const res = await sendMessageToTab(tab.id, { type: 'get-state' });
         if (res?.state) {
-          mediaTabs.set(tab.id, { state: res.state, lastSeenAt: Date.now() });
+          const prev = mediaTabs.get(tab.id);
+          const unchanged =
+            prev &&
+            prev.state?.title === res.state.title &&
+            prev.state?.isPlaying === res.state.isPlaying;
+          mediaTabs.set(tab.id, {
+            state: res.state,
+            lastSeenAt: unchanged ? prev.lastSeenAt : Date.now(),
+          });
         }
       } catch {
         // Content script may not be ready yet in that tab.
+      }
+    }
+    for (const tabId of Array.from(mediaTabs.keys())) {
+      if (!activeIds.has(tabId)) {
+        mediaTabs.delete(tabId);
       }
     }
     broadcastState();
@@ -151,5 +171,11 @@ if (extApi?.runtime?.onConnect && extApi?.tabs) {
 
   extApi.tabs.onRemoved.addListener((tabId) => {
     router.removeMediaTab(tabId);
+  });
+
+  extApi.tabs.onUpdated?.addListener((tabId, changeInfo) => {
+    if (typeof changeInfo?.url === 'string' && !changeInfo.url.startsWith('https://music.youtube.com/')) {
+      router.removeMediaTab(tabId);
+    }
   });
 }

@@ -28,6 +28,10 @@ export function getLanIps(interfaces = os.networkInterfaces()) {
   return [...new Set(candidates.map((c) => c.address))];
 }
 
+export function isLanReachable(host, lanIps = []) {
+  return host === '0.0.0.0' || host === '::' || lanIps.includes(host);
+}
+
 export function buildSuggestedOrigin({ host, port, lanIps = [] }) {
   if (lanIps.length > 0 && (host === '0.0.0.0' || host === '::' || host === '127.0.0.1' || host === 'localhost')) {
     return `http://${lanIps[0]}:${port}`;

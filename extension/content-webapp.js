@@ -4,20 +4,22 @@
   const extApi = globalThis.chrome || globalThis.browser;
   if (!extApi?.runtime?.connect) return;
 
-  function isMediaRemotePage() {
-    if (document.querySelector('meta[name="media-remote-app"][content="true"]')) {
-      return true;
-    }
-    const host = window.location.hostname;
+  function isLocalOrLanHost(host) {
     return (
       host === 'localhost' ||
       host === '127.0.0.1' ||
       host === '::1' ||
+      host === '[::1]' ||
       host.endsWith('.local') ||
       host.startsWith('192.168.') ||
       host.startsWith('10.') ||
       /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
     );
+  }
+
+  function isMediaRemotePage() {
+    const hasAppMeta = Boolean(document.querySelector('meta[name="media-remote-app"][content="true"]'));
+    return hasAppMeta && isLocalOrLanHost(window.location.hostname);
   }
 
   if (!isMediaRemotePage()) return;
@@ -30,7 +32,13 @@
 
   function ensurePort() {
     if (port) return port;
-    port = extApi.runtime.connect({ name: 'media-remote-host' });
+    try {
+      port = extApi.runtime.connect({ name: 'media-remote-host' });
+    } catch {
+      port = null;
+      postToPage({ type: 'ext-disconnected' });
+      return null;
+    }
     port.onMessage.addListener((msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'media-state') {
@@ -47,6 +55,7 @@
     });
     port.onDisconnect.addListener(() => {
       port = null;
+      postToPage({ type: 'ext-disconnected' });
     });
     return port;
   }
@@ -57,18 +66,20 @@
     if (!data || data.ns !== NS || data.direction !== 'to-ext') return;
 
     if (data.type === 'ping') {
-      ensurePort();
-      postToPage({ type: 'pong', requestId: data.requestId });
+      const activePort = ensurePort();
+      if (activePort) {
+        postToPage({ type: 'pong', requestId: data.requestId });
+      }
       return;
     }
 
     if (data.type === 'get-state') {
-      ensurePort().postMessage({ type: 'get-state' });
+      ensurePort()?.postMessage({ type: 'get-state' });
       return;
     }
 
     if (data.type === 'command') {
-      ensurePort().postMessage({
+      ensurePort()?.postMessage({
         type: 'command',
         requestId: data.requestId,
         command: data.command,

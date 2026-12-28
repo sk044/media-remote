@@ -31,6 +31,17 @@ export class HybridTransport {
 
   connect() {
     this._manualClose = false;
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer);
+      this._reconnectTimer = null;
+    }
+    if (
+      this._ws &&
+      (this._ws.readyState === this._WebSocketImpl.OPEN ||
+        this._ws.readyState === (this._WebSocketImpl.CONNECTING ?? 0))
+    ) {
+      return;
+    }
     this._openSocket();
   }
 
@@ -40,9 +51,7 @@ export class HybridTransport {
       clearTimeout(this._reconnectTimer);
       this._reconnectTimer = null;
     }
-    for (const peerId of Array.from(this._peers.keys())) {
-      this.closePeer(peerId);
-    }
+    this.closeAllPeers();
     if (this._ws) {
       try {
         this._ws.close();
@@ -50,6 +59,12 @@ export class HybridTransport {
         // ignore
       }
       this._ws = null;
+    }
+  }
+
+  closeAllPeers() {
+    for (const peerId of Array.from(this._peers.keys())) {
+      this.closePeer(peerId);
     }
   }
 
@@ -63,15 +78,22 @@ export class HybridTransport {
     }
   }
 
-  sendControl(msg, targetPeerId = 'host') {
+  sendP2P(msg, targetPeerId = 'host') {
     const peer = this._peers.get(targetPeerId);
     if (peer?.dc && peer.dc.readyState === 'open') {
       try {
         peer.dc.send(JSON.stringify(msg));
-        return 'p2p';
+        return true;
       } catch {
         this._setPeerMode(targetPeerId, 'relay');
       }
+    }
+    return false;
+  }
+
+  sendControl(msg, targetPeerId = 'host') {
+    if (this.sendP2P(msg, targetPeerId)) {
+      return 'p2p';
     }
     return this.sendSignal(msg) ? 'relay' : 'dropped';
   }
@@ -211,12 +233,11 @@ export class HybridTransport {
     });
 
     ws.addEventListener('close', () => {
+      if (this._manualClose) return;
       this._onConnectionChange(false);
-      if (!this._manualClose) {
-        const delay = Math.min(this._maxReconnectMs, this._reconnectBaseMs * (2 ** this._reconnectAttempts));
-        this._reconnectAttempts += 1;
-        this._reconnectTimer = setTimeout(() => this._openSocket(), delay);
-      }
+      const delay = Math.min(this._maxReconnectMs, this._reconnectBaseMs * (2 ** this._reconnectAttempts));
+      this._reconnectAttempts += 1;
+      this._reconnectTimer = setTimeout(() => this._openSocket(), delay);
     });
 
     ws.addEventListener('error', () => {

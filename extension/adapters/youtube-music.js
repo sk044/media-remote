@@ -141,8 +141,8 @@ export function createYouTubeMusicAdapter({
           break;
         }
         case 'seek': {
-          const raw = Number(command.value);
-          if (!Number.isFinite(raw)) {
+          const raw = command.value;
+          if (typeof raw !== 'number' || !Number.isFinite(raw)) {
             return { ok: false, state: getState(), error: 'Invalid seek value' };
           }
           const maxTime = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
@@ -150,8 +150,8 @@ export function createYouTubeMusicAdapter({
           break;
         }
         case 'setVolume': {
-          const raw = Number(command.value);
-          if (!Number.isFinite(raw)) {
+          const raw = command.value;
+          if (typeof raw !== 'number' || !Number.isFinite(raw)) {
             return { ok: false, state: getState(), error: 'Invalid volume value' };
           }
           const clamped = Math.min(1, Math.max(0, raw));
@@ -175,10 +175,23 @@ export function createYouTubeMusicAdapter({
 
   function subscribe(onChange) {
     let lastTimeEmit = 0;
+    let lastMutationEmit = 0;
+    let lastFingerprint = '';
     let boundVideo = null;
+    let observedTarget = null;
     const videoEvents = ['play', 'pause', 'volumechange', 'loadedmetadata', 'durationchange', 'ended', 'seeking', 'seeked'];
 
-    const emit = () => onChange(getState());
+    const fingerprint = (s) =>
+      `${s.available}|${s.title}|${s.artist}|${s.artwork}|${s.isPlaying}|${Math.floor(s.currentTime)}|${Math.floor(s.duration)}|${Math.round(s.volume * 100)}|${s.muted}`;
+
+    const emit = (force = false) => {
+      const state = getState();
+      const fp = fingerprint(state);
+      if (!force && fp === lastFingerprint) return;
+      lastFingerprint = fp;
+      onChange(state);
+    };
+
     const emitThrottled = () => {
       const now = Date.now();
       if (now - lastTimeEmit >= 500) {
@@ -198,23 +211,41 @@ export function createYouTubeMusicAdapter({
       if (boundVideo) {
         for (const evt of videoEvents) boundVideo.addEventListener(evt, emit);
         boundVideo.addEventListener('timeupdate', emitThrottled);
-        emit();
+        emit(true);
       }
     };
 
-    bindVideo();
-
     let observer = null;
-    if (typeof globalThis.MutationObserver === 'function' && doc?.body) {
+    const attachObserver = () => {
+      if (typeof globalThis.MutationObserver !== 'function' || !doc?.body) return;
+      const desired = doc.querySelector('ytmusic-player-bar') || doc.body;
+      if (observer && observedTarget === desired) return;
+      if (observer) observer.disconnect();
+      observedTarget = desired;
       observer = new globalThis.MutationObserver(() => {
+        const now = Date.now();
+        if (now - lastMutationEmit < 200) return;
+        lastMutationEmit = now;
         bindVideo();
+        attachObserver();
         emit();
       });
-      const target = doc.querySelector('ytmusic-player-bar') || doc.body;
-      observer.observe(target, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['src', 'title'] });
-    }
+      observer.observe(desired, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ['src', 'title'],
+      });
+    };
 
-    const rescanTimer = setInterval(bindVideo, 2000);
+    bindVideo();
+    attachObserver();
+
+    const rescanTimer = setInterval(() => {
+      bindVideo();
+      attachObserver();
+    }, 2000);
 
     return () => {
       clearInterval(rescanTimer);

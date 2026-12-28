@@ -28,7 +28,7 @@ npm run start:lan
 1. Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
 2. Toggle **Developer mode** ON in the top-right corner.
 3. Click **Load unpacked** and select the `extension/` folder in this repository.
-4. Open `https://music.youtube.com` in one tab and your Media Remote webapp in another tab, then choose **Host This Browser**.
+4. Open `https://music.youtube.com` in one tab (refresh if it was already open before loading the extension) and open your Media Remote webapp in another tab, then choose **Host This Browser**.
 
 ### Firefox (Desktop)
 1. Open `about:debugging#/runtime/this-firefox`.

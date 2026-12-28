@@ -38,6 +38,8 @@ export class HostController {
     this.state.connected = connected;
     if (connected) {
       this._transport.sendSignal({ type: MSG_TYPES.HOST_CREATE });
+    } else {
+      this._transport.closeAllPeers?.();
     }
     this._emit();
   }
@@ -68,14 +70,6 @@ export class HostController {
   setEnabled(enabled) {
     this.state.enabled = Boolean(enabled);
     this._transport.sendSignal({ type: MSG_TYPES.HOST_SET_ENABLED, enabled: this.state.enabled });
-    for (const remote of this.state.remotes) {
-      if (this._transport.getPeerMode(remote.id) === 'p2p') {
-        this._transport.sendControl(
-          { type: MSG_TYPES.REMOTE_ENABLED_CHANGED, enabled: this.state.enabled },
-          remote.id
-        );
-      }
-    }
     this._emit();
   }
 
@@ -91,6 +85,7 @@ export class HostController {
 
     switch (msg.type) {
       case MSG_TYPES.ROOM_CREATED:
+        this._transport.closeAllPeers?.();
         this.state.roomCode = msg.roomCode;
         this.state.enabled = Boolean(msg.enabled);
         this.state.remotes = [];
@@ -107,6 +102,10 @@ export class HostController {
           transportMode: 'relay',
         };
         this.state.remotes = [...this.state.remotes.filter((r) => r.id !== remote.id), remote];
+        this._transport.sendSignal({
+          type: MSG_TYPES.HOST_MEDIA_STATE,
+          state: this.state.mediaState,
+        });
         this._emit();
         this._transport.initiatePeer(remote.id);
         break;
@@ -123,7 +122,7 @@ export class HostController {
         const sourceId = msg.remoteId || peerId;
         if (!this.state.enabled) {
           if (channel === 'p2p' && sourceId) {
-            this._transport.sendControl(
+            this._transport.sendP2P?.(
               {
                 type: MSG_TYPES.ERROR,
                 code: ERROR_CODES.REMOTE_DISABLED,
@@ -154,18 +153,23 @@ export class HostController {
   }
 
   _broadcastMediaState() {
-    let anyRelay = this.state.remotes.length === 0;
+    let needsRelay = this.state.remotes.length === 0;
     for (const remote of this.state.remotes) {
       if (this._transport.getPeerMode(remote.id) === 'p2p') {
-        this._transport.sendControl(
-          { type: MSG_TYPES.REMOTE_MEDIA_STATE, state: this.state.mediaState },
-          remote.id
-        );
+        const sentP2P = this._transport.sendP2P
+          ? this._transport.sendP2P(
+              { type: MSG_TYPES.REMOTE_MEDIA_STATE, state: this.state.mediaState },
+              remote.id
+            )
+          : false;
+        if (!sentP2P) {
+          needsRelay = true;
+        }
       } else {
-        anyRelay = true;
+        needsRelay = true;
       }
     }
-    if (anyRelay) {
+    if (needsRelay) {
       this._transport.sendSignal({
         type: MSG_TYPES.HOST_MEDIA_STATE,
         state: this.state.mediaState,

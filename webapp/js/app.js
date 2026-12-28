@@ -37,6 +37,10 @@ let activeMode = 'landing';
 let hostController = null;
 let remoteController = null;
 let networkOrigin = window.location.origin;
+let lanReachable = true;
+let sessionToken = 0;
+let isSeekDragging = false;
+let isVolDragging = false;
 
 const views = {
   landing: $('view-landing'),
@@ -58,6 +62,9 @@ async function fetchNetworkOrigin() {
     const data = await res.json();
     if (data?.suggestedOrigin) {
       networkOrigin = data.suggestedOrigin;
+    }
+    if (typeof data?.lanReachable === 'boolean') {
+      lanReachable = data.lanReachable;
     }
   } catch {
     networkOrigin = window.location.origin;
@@ -100,6 +107,9 @@ function renderHostState(s) {
   $('host-enable-label').textContent = s.enabled
     ? 'Remote control is ENABLED'
     : 'Remote control is PAUSED (opt-in)';
+
+  const lanWarn = $('host-lan-warning');
+  if (lanWarn) lanWarn.hidden = lanReachable;
 
   const codeEl = $('host-room-code');
   if (codeEl.textContent !== (s.roomCode || '------')) {
@@ -243,14 +253,14 @@ function renderRemoteState(s) {
   $('icon-play').hidden = ms.isPlaying;
   $('icon-pause').hidden = !ms.isPlaying;
 
-  if (document.activeElement !== seekSlider) {
+  if (!isSeekDragging) {
     seekSlider.max = String(Math.max(1, Math.floor(ms.duration || 0)));
     seekSlider.value = String(Math.min(ms.duration || 0, Math.floor(ms.currentTime || 0)));
   }
   $('remote-time-current').textContent = formatTime(ms.currentTime);
   $('remote-time-duration').textContent = formatTime(ms.duration);
 
-  if (document.activeElement !== volSlider) {
+  if (!isVolDragging) {
     volSlider.value = String(Math.round((ms.muted ? 0 : ms.volume) * 100));
   }
   muteBtn.dataset.muted = ms.muted ? 'true' : 'false';
@@ -259,8 +269,10 @@ function renderRemoteState(s) {
 
 async function enterHostMode() {
   teardownActiveMode();
+  const token = sessionToken;
   showView('host');
   await fetchNetworkOrigin();
+  if (token !== sessionToken || activeMode !== 'host') return;
 
   const bridge = new ExtensionBridge({
     onStatusChange: (connected) => hostController?.handleExtensionStatus(connected),
@@ -311,6 +323,9 @@ function enterRemoteMode(prefillRoom = '') {
 }
 
 function teardownActiveMode() {
+  sessionToken += 1;
+  isSeekDragging = false;
+  isVolDragging = false;
   if (hostController) {
     hostController.stop();
     hostController = null;
@@ -366,16 +381,31 @@ function bindEvents() {
   $('btn-mute').addEventListener('click', () => remoteController?.sendCommand('toggleMute'));
 
   const seekSlider = $('remote-seek');
-  seekSlider.addEventListener('pointerdown', () => remoteController?.setScrubbing(true));
+  const endSeekDrag = () => {
+    isSeekDragging = false;
+    remoteController?.setScrubbing(false);
+  };
+  seekSlider.addEventListener('pointerdown', () => {
+    isSeekDragging = true;
+    remoteController?.setScrubbing(true);
+  });
+  seekSlider.addEventListener('pointerup', endSeekDrag);
+  seekSlider.addEventListener('pointercancel', endSeekDrag);
+  seekSlider.addEventListener('blur', endSeekDrag);
   seekSlider.addEventListener('input', () => {
     $('remote-time-current').textContent = formatTime(Number(seekSlider.value));
   });
   seekSlider.addEventListener('change', () => {
-    remoteController?.setScrubbing(false);
+    endSeekDrag();
     remoteController?.sendCommand('seek', Number(seekSlider.value));
   });
 
   const volSlider = $('remote-volume');
+  const endVolDrag = () => { isVolDragging = false; };
+  volSlider.addEventListener('pointerdown', () => { isVolDragging = true; });
+  volSlider.addEventListener('pointerup', endVolDrag);
+  volSlider.addEventListener('pointercancel', endVolDrag);
+  volSlider.addEventListener('blur', endVolDrag);
   volSlider.addEventListener('input', () => {
     const pct = Number(volSlider.value);
     $('btn-mute').textContent = `${pct}%`;

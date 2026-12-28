@@ -98,6 +98,14 @@ export class ExtensionBridge {
       return;
     }
 
+    if (data.type === 'ext-disconnected') {
+      if (this._connected) {
+        this._connected = false;
+        this._onStatusChange(false);
+      }
+      return;
+    }
+
     if (data.type === 'media-state') {
       if (!this._connected) {
         this._connected = true;
