@@ -25,6 +25,9 @@ test('HTTP endpoints (/api/health, /api/network-info, /api/qr, /shared/protocol.
   const baseUrl = `http://127.0.0.1:${info.port}`;
 
   try {
+    assert.ok(app.server.keepAliveTimeout >= 120_000);
+    assert.ok(app.server.headersTimeout > app.server.keepAliveTimeout);
+
     const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
     assert.deepEqual(health, { ok: true });
 

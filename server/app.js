@@ -164,6 +164,11 @@ export function createMediaRemoteServer({
     }
   });
 
+  // Render's load balancer keeps idle upstream connections open longer than Node's
+  // 5s default; raising keepAliveTimeout prevents intermittent 502 Bad Gateway responses.
+  server.keepAliveTimeout = 120_000;
+  server.headersTimeout = 125_000;
+
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 
   wss.on('connection', (ws) => {
