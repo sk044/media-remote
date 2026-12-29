@@ -106,14 +106,26 @@
         </div>
       </div>
 
-      <details class="card setup-drawer">
-        <summary>How to install the Desktop Extension (Chrome / Chromebook / Edge / Brave / Firefox)</summary>
+      <details id="host-setup-drawer" class="card setup-drawer" open>
+        <summary>Install Desktop Extension (Test Now Before Chrome Web Store Approval)</summary>
+        <div class="download-row">
+          <a
+            id="btn-download-ext"
+            class="btn btn-primary"
+            href="/downloads/media-remote-chrome-v1.0.0.zip"
+            download="media-remote-chrome-v1.0.0.zip"
+          >
+            Download Extension (.zip)
+          </a>
+          <span class="download-meta">Chrome · Chromebook · Edge · Brave · Vivaldi</span>
+        </div>
         <ol class="setup-steps">
+          <li>Click <strong>Download Extension (.zip)</strong> above and <strong>Extract / Unzip</strong> it into a folder (on Chromebook: open Files → right-click the zip → <strong>Extract all</strong>).</li>
           <li>Open <code>chrome://extensions</code> (or <code>edge://extensions</code> / <code>brave://extensions</code>).</li>
-          <li>Toggle <strong>Developer mode</strong> ON (top-right). No Chrome Developer account or fee required.</li>
-          <li>Click <strong>Load unpacked</strong> and select the <code>extension/</code> folder from this project.</li>
-          <li>Open <a href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">music.youtube.com</a> in a tab — the pills above will turn green automatically once the extension is installed.</li>
-          <li><em>Firefox:</em> open <code>about:debugging#/runtime/this-firefox</code> → <strong>Load Temporary Add-on</strong> → pick <code>extension/manifest.firefox.json</code> (renamed to <code>manifest.json</code> or see README).</li>
+          <li>Toggle <strong>Developer mode</strong> ON (top-right).</li>
+          <li>Click <strong>Load unpacked</strong> and select the extracted folder (the one containing <code>manifest.json</code>).</li>
+          <li>Open (or refresh) <a href="https://music.youtube.com" target="_blank" rel="noopener noreferrer">music.youtube.com</a> and refresh this Host tab — the status pills above will turn green automatically.</li>
+          <li><em>Firefox:</em> open <code>about:debugging#/runtime/this-firefox</code> → <strong>Load Temporary Add-on</strong> (see README for Firefox manifest).</li>
         </ol>
       </details>
     </section>

@@ -48,6 +48,13 @@ test('HTTP endpoints (/api/health, /api/network-info, /api/qr, /shared/protocol.
     assert.equal(protoRes.status, 200);
     assert.match(protoRes.headers.get('content-type') || '', /javascript/);
 
+    const zipRes = await fetch(`${baseUrl}/downloads/media-remote-chrome-v1.0.0.zip`);
+    assert.equal(zipRes.status, 200);
+    assert.match(zipRes.headers.get('content-type') || '', /application\/zip/);
+    const zipBytes = new Uint8Array(await zipRes.arrayBuffer());
+    assert.equal(zipBytes[0], 0x50); // 'P'
+    assert.equal(zipBytes[1], 0x4b); // 'K'
+
     // Live WebSocket host <-> remote pairing
     const wsUrl = `ws://127.0.0.1:${info.port}/ws`;
     const hostWs = new WebSocket(wsUrl);

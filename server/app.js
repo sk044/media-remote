@@ -21,6 +21,7 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml; charset=utf-8',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.zip': 'application/zip',
 };
 
 function sendJson(res, status, payload) {

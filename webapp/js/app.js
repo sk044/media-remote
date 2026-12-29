@@ -89,6 +89,11 @@ function renderHostState(s) {
   extPill.textContent = s.extensionConnected ? 'Extension: Connected' : 'Extension: Not detected';
   extPill.dataset.status = s.extensionConnected ? 'ok' : 'warn';
 
+  const setupDrawer = $('host-setup-drawer');
+  if (setupDrawer && s.extensionConnected && !setupDrawer.dataset.userToggled) {
+    setupDrawer.open = false;
+  }
+
   const mediaPill = $('pill-media');
   if (s.mediaState.available) {
     mediaPill.textContent = `Tab: ${s.mediaState.adapter === 'youtube-music' ? 'YouTube Music' : s.mediaState.adapter || 'Media'}`;
@@ -355,6 +360,11 @@ function bindEvents() {
 
   $('host-enable-toggle').addEventListener('change', (ev) => {
     hostController?.setEnabled(ev.target.checked);
+  });
+
+  const setupDrawer = $('host-setup-drawer');
+  setupDrawer?.querySelector('summary')?.addEventListener('click', () => {
+    setupDrawer.dataset.userToggled = 'true';
   });
 
   $('btn-copy-url').addEventListener('click', async () => {
