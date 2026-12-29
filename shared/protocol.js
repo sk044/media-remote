@@ -10,9 +10,48 @@ export const COMMANDS = Object.freeze([
   'seek',
   'setVolume',
   'toggleMute',
+  'queueAdd',
+  'queuePlayNow',
+  'queuePlayIndex',
+  'queueRemove',
+  'queueClear',
 ]);
 
 const COMMAND_SET = new Set(COMMANDS);
+const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+const MAX_QUEUE_LENGTH = 50;
+
+function sanitizeHttpUrl(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return '';
+}
+
+export function sanitizeTrack(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const videoId = typeof raw.videoId === 'string' ? raw.videoId.trim() : '';
+  if (!VIDEO_ID_RE.test(videoId)) return null;
+  const duration =
+    typeof raw.duration === 'number' && Number.isFinite(raw.duration) && raw.duration >= 0
+      ? raw.duration
+      : 0;
+  return {
+    videoId,
+    title: typeof raw.title === 'string' ? raw.title.trim().slice(0, 160) : '',
+    artist: typeof raw.artist === 'string' ? raw.artist.trim().slice(0, 120) : '',
+    artwork: sanitizeHttpUrl(raw.artwork),
+    duration,
+  };
+}
 
 export const ERROR_CODES = Object.freeze({
   INVALID_MESSAGE: 'INVALID_MESSAGE',
@@ -92,12 +131,27 @@ export function validateCommand(payload) {
     const clamped = Math.min(1, Math.max(0, value));
     return { ok: true, command: { action, value: clamped } };
   }
+  if (action === 'queueAdd' || action === 'queuePlayNow') {
+    const track = sanitizeTrack(payload.track);
+    if (!track) {
+      return { ok: false, code: ERROR_CODES.INVALID_COMMAND, message: 'Track requires a valid 11-character YouTube videoId' };
+    }
+    return { ok: true, command: { action, track } };
+  }
+  if (action === 'queuePlayIndex' || action === 'queueRemove') {
+    const { index } = payload;
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= MAX_QUEUE_LENGTH) {
+      return { ok: false, code: ERROR_CODES.INVALID_COMMAND, message: 'Index must be a non-negative integer' };
+    }
+    return { ok: true, command: { action, index } };
+  }
   return { ok: true, command: { action } };
 }
 
-export function createEmptyMediaState(reason = null) {
+export function createEmptyMediaState(reason = null, playerMode = 'extension') {
   return {
     available: false,
+    playerMode: playerMode === 'guest' ? 'guest' : 'extension',
     adapter: null,
     reason,
     title: '',
@@ -108,6 +162,8 @@ export function createEmptyMediaState(reason = null) {
     duration: 0,
     volume: 1,
     muted: false,
+    queue: [],
+    queueIndex: -1,
     updatedAt: Date.now(),
   };
 }
@@ -117,6 +173,7 @@ export function normalizeMediaState(raw) {
     return createEmptyMediaState('NO_MEDIA_TAB');
   }
   const available = Boolean(raw.available);
+  const playerMode = raw.playerMode === 'guest' ? 'guest' : 'extension';
   const currentTime =
     typeof raw.currentTime === 'number' && Number.isFinite(raw.currentTime) && raw.currentTime >= 0
       ? raw.currentTime
@@ -133,19 +190,29 @@ export function normalizeMediaState(raw) {
     typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
       ? raw.updatedAt
       : Date.now();
+  const queue = Array.isArray(raw.queue)
+    ? raw.queue.map(sanitizeTrack).filter(Boolean).slice(0, MAX_QUEUE_LENGTH)
+    : [];
+  let queueIndex = -1;
+  if (queue.length > 0 && typeof raw.queueIndex === 'number' && Number.isInteger(raw.queueIndex)) {
+    queueIndex = Math.min(queue.length - 1, Math.max(-1, raw.queueIndex));
+  }
 
   return {
     available,
+    playerMode,
     adapter: typeof raw.adapter === 'string' && raw.adapter ? raw.adapter : null,
     reason: typeof raw.reason === 'string' && raw.reason ? raw.reason : null,
     title: typeof raw.title === 'string' ? raw.title : '',
     artist: typeof raw.artist === 'string' ? raw.artist : '',
-    artwork: typeof raw.artwork === 'string' ? raw.artwork : '',
+    artwork: sanitizeHttpUrl(raw.artwork),
     isPlaying: Boolean(raw.isPlaying),
     currentTime,
     duration,
     volume,
     muted: Boolean(raw.muted),
+    queue,
+    queueIndex,
     updatedAt,
   };
 }

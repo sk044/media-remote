@@ -75,3 +75,50 @@ test('parseMessage rejects malformed JSON and non-object payloads', () => {
   assert.equal(parseMessage('[]').ok, false);
   assert.equal(parseMessage('{"type":"ping"}').ok, true);
 });
+
+test('validateCommand supports queue commands and rejects invalid videoIds or indices', () => {
+  const validTrack = {
+    videoId: 'dX3k_QDnzHE',
+    title: 'Midnight City',
+    artist: 'M83',
+    artwork: 'https://i.ytimg.com/vi/dX3k_QDnzHE/hqdefault.jpg',
+    duration: 244,
+  };
+
+  const addRes = validateCommand({ action: 'queueAdd', track: validTrack });
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.command.action, 'queueAdd');
+  assert.equal(addRes.command.track.videoId, 'dX3k_QDnzHE');
+
+  const playNowRes = validateCommand({ action: 'queuePlayNow', track: validTrack });
+  assert.equal(playNowRes.ok, true);
+
+  assert.equal(validateCommand({ action: 'queueAdd', track: { videoId: 'bad!' } }).ok, false);
+  assert.equal(validateCommand({ action: 'queueAdd', track: { videoId: 'dX3k_QDnzHE', artwork: 'javascript:alert(1)' } }).command.track.artwork, '');
+
+  assert.deepEqual(validateCommand({ action: 'queuePlayIndex', index: 2 }), { ok: true, command: { action: 'queuePlayIndex', index: 2 } });
+  assert.equal(validateCommand({ action: 'queuePlayIndex', index: -1 }).ok, false);
+  assert.equal(validateCommand({ action: 'queueRemove', index: 1.5 }).ok, false);
+  assert.deepEqual(validateCommand({ action: 'queueClear' }), { ok: true, command: { action: 'queueClear' } });
+});
+
+test('normalizeMediaState sanitizes playerMode, queue, and queueIndex', () => {
+  const state = normalizeMediaState({
+    available: true,
+    playerMode: 'guest',
+    queue: [
+      { videoId: 'dX3k_QDnzHE', title: 'Track 1', artist: 'A1', duration: 100 },
+      { videoId: 'invalid', title: 'Bad' },
+    ],
+    queueIndex: 5,
+  });
+  assert.equal(state.playerMode, 'guest');
+  assert.equal(state.queue.length, 1);
+  assert.equal(state.queue[0].videoId, 'dX3k_QDnzHE');
+  assert.equal(state.queueIndex, 0);
+
+  const defaultState = normalizeMediaState({ available: true });
+  assert.equal(defaultState.playerMode, 'extension');
+  assert.deepEqual(defaultState.queue, []);
+  assert.equal(defaultState.queueIndex, -1);
+});
