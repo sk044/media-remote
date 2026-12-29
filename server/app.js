@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { RoomManager } from './room-manager.js';
 import { getLanIps, buildSuggestedOrigin, isLanReachable } from './network.js';
+import { searchYouTube } from './youtube-search.js';
 import { ERROR_CODES, MSG_TYPES, parseMessage } from '../shared/protocol.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -73,6 +74,7 @@ export function createMediaRemoteServer({
   webappDir = path.join(DEFAULT_ROOT, 'webapp'),
   sharedDir = path.join(DEFAULT_ROOT, 'shared'),
   networkInterfacesFn,
+  searchFn = searchYouTube,
 } = {}) {
   const roomManager = new RoomManager();
   let actualPort = port;
@@ -125,6 +127,21 @@ export function createMediaRemoteServer({
           'Cache-Control': 'no-store',
         });
         res.end(svg);
+        return;
+      }
+
+      if (pathname === '/api/search') {
+        const q = (url.searchParams.get('q') || '').trim();
+        if (!q || q.length > 200) {
+          sendJson(res, 400, { error: 'Query parameter "q" must be 1..200 characters' });
+          return;
+        }
+        try {
+          const results = await searchFn(q);
+          sendJson(res, 200, { results });
+        } catch {
+          sendJson(res, 502, { error: 'Search temporarily unavailable. Try pasting a direct YouTube link.' });
+        }
         return;
       }
 
