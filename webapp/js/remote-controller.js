@@ -102,6 +102,20 @@ export class RemoteController {
     return sentVia !== 'dropped';
   }
 
+  sendQueueCommand(action, extra = {}) {
+    if (!this.state.joined || !this.state.hostEnabled || this.state.hostDisconnected || this.state.kicked) {
+      return false;
+    }
+    const validated = validateCommand({ action, ...extra });
+    if (!validated.ok) return false;
+
+    const sentVia = this._transport.sendControl(
+      { type: MSG_TYPES.REMOTE_COMMAND, command: validated.command },
+      'host'
+    );
+    return sentVia !== 'dropped';
+  }
+
   handleIncomingMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
 

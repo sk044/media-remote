@@ -7,8 +7,9 @@ import {
 } from '../../shared/protocol.js';
 
 export class HostController {
-  constructor({ bridge, transport, onStateChange = () => {} }) {
+  constructor({ bridge, guestPlayer = null, transport, onStateChange = () => {} }) {
     this._bridge = bridge;
+    this._guestPlayer = guestPlayer;
     this._transport = transport;
     this._onStateChange = onStateChange;
 
@@ -16,8 +17,9 @@ export class HostController {
       connected: false,
       roomCode: null,
       enabled: false,
+      playerMode: 'extension',
       extensionConnected: false,
-      mediaState: createEmptyMediaState('NO_EXTENSION'),
+      mediaState: createEmptyMediaState('NO_EXTENSION', 'extension'),
       remotes: [], // [{ id, deviceName, joinedAt, transportMode }]
       lastError: null,
     };
@@ -31,7 +33,41 @@ export class HostController {
 
   stop() {
     this._bridge.stop();
+    this._guestPlayer?.stop();
     this._transport.disconnect();
+  }
+
+  setPlayerMode(mode) {
+    const nextMode = mode === 'guest' && this._guestPlayer ? 'guest' : 'extension';
+    if (nextMode === this.state.playerMode) return;
+    this.state.playerMode = nextMode;
+    this.state.lastError = null;
+
+    if (nextMode === 'guest') {
+      this._guestPlayer.start();
+      this.state.mediaState = normalizeMediaState(this._guestPlayer.getState());
+    } else {
+      this._guestPlayer?.stop();
+      this.state.mediaState = createEmptyMediaState(
+        this.state.extensionConnected ? 'NO_MEDIA_TAB' : 'NO_EXTENSION',
+        'extension'
+      );
+      this._bridge.requestState?.();
+    }
+
+    this._broadcastMediaState();
+    this._emit();
+  }
+
+  async runLocalGuestCommand(command) {
+    if (this.state.playerMode !== 'guest' || !this._guestPlayer) return { ok: false };
+    const validated = validateCommand(command);
+    if (!validated.ok) return validated;
+    const result = await this._guestPlayer.sendCommand(validated.command);
+    if (result?.state) {
+      this.handleGuestMediaState(result.state);
+    }
+    return result;
   }
 
   handleConnectionChange(connected) {
@@ -46,16 +82,29 @@ export class HostController {
 
   handleExtensionStatus(connected) {
     this.state.extensionConnected = connected;
-    if (!connected) {
-      this.state.mediaState = createEmptyMediaState('NO_EXTENSION');
+    if (!connected && this.state.playerMode === 'extension') {
+      this.state.mediaState = createEmptyMediaState('NO_EXTENSION', 'extension');
       this._broadcastMediaState();
     }
     this._emit();
   }
 
   handleExtensionMediaState(rawState) {
-    this.state.mediaState = normalizeMediaState(rawState);
+    if (this.state.playerMode !== 'extension') return;
+    this.state.mediaState = normalizeMediaState({ ...rawState, playerMode: 'extension' });
     this._broadcastMediaState();
+    this._emit();
+  }
+
+  handleGuestMediaState(rawState) {
+    if (this.state.playerMode !== 'guest') return;
+    this.state.mediaState = normalizeMediaState({ ...rawState, playerMode: 'guest' });
+    this._broadcastMediaState();
+    this._emit();
+  }
+
+  handleGuestError(message) {
+    this.state.lastError = message;
     this._emit();
   }
 
@@ -135,9 +184,16 @@ export class HostController {
         }
         const validated = validateCommand(msg.command);
         if (!validated.ok) return;
-        const result = await this._bridge.sendCommand(validated.command);
+        const activeTarget = this.state.playerMode === 'guest' && this._guestPlayer
+          ? this._guestPlayer
+          : this._bridge;
+        const result = await activeTarget.sendCommand(validated.command);
         if (result?.state) {
-          this.handleExtensionMediaState(result.state);
+          if (this.state.playerMode === 'guest') {
+            this.handleGuestMediaState(result.state);
+          } else {
+            this.handleExtensionMediaState(result.state);
+          }
         }
         break;
       }
