@@ -1,6 +1,7 @@
 import { normalizeRoomCode } from '../../shared/protocol.js';
 import { HybridTransport } from './transport.js';
 import { ExtensionBridge } from './extension-bridge.js';
+import { GuestPlayer } from './guest-player.js';
 import { HostController } from './host-controller.js';
 import { RemoteController } from './remote-controller.js';
 
@@ -85,17 +86,48 @@ function updateHostQr(roomCode) {
 }
 
 function renderHostState(s) {
+  const isGuest = s.playerMode === 'guest';
+
   const extPill = $('pill-extension');
-  extPill.textContent = s.extensionConnected ? 'Extension: Connected' : 'Extension: Not detected';
-  extPill.dataset.status = s.extensionConnected ? 'ok' : 'warn';
+  if (isGuest) {
+    extPill.textContent = 'Source: Built-In Guest Player';
+    extPill.dataset.status = 'ok';
+  } else {
+    extPill.textContent = s.extensionConnected ? 'Extension: Connected' : 'Extension: Not detected';
+    extPill.dataset.status = s.extensionConnected ? 'ok' : 'warn';
+  }
+
+  const extBtn = $('btn-source-extension');
+  const guestBtn = $('btn-source-guest');
+  extBtn.classList.toggle('is-active', !isGuest);
+  extBtn.setAttribute('aria-pressed', String(!isGuest));
+  guestBtn.classList.toggle('is-active', isGuest);
+  guestBtn.setAttribute('aria-pressed', String(isGuest));
+
+  $('host-guest-card').hidden = !isGuest;
+  const noticeEl = $('host-guest-notice');
+  if (isGuest && s.lastError) {
+    noticeEl.textContent = s.lastError;
+    noticeEl.hidden = false;
+  } else {
+    noticeEl.hidden = true;
+  }
 
   const setupDrawer = $('host-setup-drawer');
-  if (setupDrawer && s.extensionConnected && !setupDrawer.dataset.userToggled) {
-    setupDrawer.open = false;
+  if (setupDrawer) {
+    setupDrawer.hidden = isGuest;
+    if (!isGuest && s.extensionConnected && !setupDrawer.dataset.userToggled) {
+      setupDrawer.open = false;
+    }
   }
 
   const mediaPill = $('pill-media');
-  if (s.mediaState.available) {
+  if (isGuest) {
+    mediaPill.textContent = s.mediaState.queueIndex >= 0
+      ? `Guest Queue: ${s.mediaState.queue.length} track${s.mediaState.queue.length === 1 ? '' : 's'}`
+      : 'Guest Player: Ready for songs';
+    mediaPill.dataset.status = 'ok';
+  } else if (s.mediaState.available) {
     mediaPill.textContent = `Tab: ${s.mediaState.adapter === 'youtube-music' ? 'YouTube Music' : s.mediaState.adapter || 'Media'}`;
     mediaPill.dataset.status = 'ok';
   } else {
@@ -126,7 +158,24 @@ function renderHostState(s) {
   const npArtist = $('host-np-artist');
   const npArt = $('host-np-art');
   const npState = $('host-np-state');
-  if (s.mediaState.available) {
+  if (isGuest) {
+    if (s.mediaState.queueIndex >= 0 && s.mediaState.title) {
+      npTitle.textContent = s.mediaState.title;
+      npArtist.textContent = s.mediaState.artist || 'YouTube';
+      npState.textContent = s.mediaState.isPlaying ? 'Playing' : 'Paused';
+      if (s.mediaState.artwork) {
+        npArt.src = s.mediaState.artwork;
+        npArt.hidden = false;
+      } else {
+        npArt.hidden = true;
+      }
+    } else {
+      npTitle.textContent = 'Guest Player ready';
+      npArtist.textContent = 'Search & queue songs from your phone or above.';
+      npState.textContent = 'Ready';
+      npArt.hidden = true;
+    }
+  } else if (s.mediaState.available) {
     npTitle.textContent = s.mediaState.title || 'YouTube Music ready';
     npArtist.textContent = s.mediaState.artist || 'Play any track in YouTube Music';
     npState.textContent = s.mediaState.isPlaying ? 'Playing' : 'Paused';
@@ -224,12 +273,23 @@ function renderRemoteState(s) {
   }
 
   const ms = s.mediaState;
-  $('remote-track-title').textContent = ms.available && ms.title ? ms.title : 'Nothing playing';
-  $('remote-track-artist').textContent = ms.available && ms.artist ? ms.artist : 'Open YouTube Music on your desktop';
+  const isGuestMode = ms.playerMode === 'guest';
+  const hasTrack = isGuestMode ? ms.queueIndex >= 0 && Boolean(ms.title) : ms.available;
+
+  $('remote-track-title').textContent = hasTrack && ms.title
+    ? ms.title
+    : isGuestMode
+      ? 'Guest Player Ready'
+      : 'Nothing playing';
+  $('remote-track-artist').textContent = hasTrack && ms.artist
+    ? ms.artist
+    : isGuestMode
+      ? 'Search for a song or paste a YouTube link below'
+      : 'Open YouTube Music on your desktop';
 
   const artImg = $('remote-artwork');
   const artFallback = $('remote-artwork-fallback');
-  if (ms.available && ms.artwork) {
+  if (hasTrack && ms.artwork) {
     artImg.src = ms.artwork;
     artImg.hidden = false;
     artFallback.hidden = true;
@@ -238,7 +298,8 @@ function renderRemoteState(s) {
     artFallback.hidden = false;
   }
 
-  const controlsDisabled = !s.joined || !s.hostEnabled || s.hostDisconnected || s.kicked || !ms.available;
+  const remoteInteractive = s.joined && s.hostEnabled && !s.hostDisconnected && !s.kicked;
+  const controlsDisabled = !remoteInteractive || !hasTrack;
   const seekSlider = $('remote-seek');
   const volSlider = $('remote-volume');
   const prevBtn = $('btn-prev');
@@ -250,8 +311,20 @@ function renderRemoteState(s) {
   playBtn.disabled = controlsDisabled;
   nextBtn.disabled = controlsDisabled;
   seekSlider.disabled = controlsDisabled || ms.duration <= 0;
-  volSlider.disabled = controlsDisabled;
-  muteBtn.disabled = controlsDisabled;
+  volSlider.disabled = !remoteInteractive || !ms.available;
+  muteBtn.disabled = !remoteInteractive || !ms.available;
+
+  const guestCard = $('remote-guest-card');
+  guestCard.hidden = !isGuestMode;
+  if (isGuestMode) {
+    $('remote-search-input').disabled = !remoteInteractive;
+    $('btn-remote-search').disabled = !remoteInteractive;
+    $('btn-queue-clear').disabled = !remoteInteractive || ms.queue.length === 0;
+    for (const btn of $('remote-search-results').querySelectorAll('button')) {
+      btn.disabled = !remoteInteractive;
+    }
+    renderRemoteQueue(ms.queue, ms.queueIndex, remoteInteractive);
+  }
 
   playBtn.setAttribute('aria-label', ms.isPlaying ? 'Pause' : 'Play');
   playBtn.dataset.playing = ms.isPlaying ? 'true' : 'false';
@@ -283,6 +356,11 @@ async function enterHostMode() {
     onStatusChange: (connected) => hostController?.handleExtensionStatus(connected),
     onMediaState: (state) => hostController?.handleExtensionMediaState(state),
   });
+  const guestPlayer = new GuestPlayer({
+    getContainerEl: () => $('host-guest-stage'),
+    onMediaState: (state) => hostController?.handleGuestMediaState(state),
+    onErrorNotice: (msg) => hostController?.handleGuestError(msg),
+  });
   const transport = new HybridTransport({
     wsUrl: buildWsUrl(),
     role: 'host',
@@ -293,10 +371,120 @@ async function enterHostMode() {
 
   hostController = new HostController({
     bridge,
+    guestPlayer,
     transport,
     onStateChange: renderHostState,
   });
   hostController.start();
+}
+
+function renderSearchResults(listEl, results, { onPlayNow, onQueueAdd, disabled = false }) {
+  listEl.replaceChildren();
+  if (!results.length) {
+    listEl.hidden = true;
+    return;
+  }
+  listEl.hidden = false;
+  for (const track of results) {
+    const li = document.createElement('li');
+    li.className = 'track-row';
+
+    if (track.artwork) {
+      const img = document.createElement('img');
+      img.className = 'track-thumb';
+      img.src = track.artwork;
+      img.alt = '';
+      li.appendChild(img);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'track-meta';
+    const title = document.createElement('strong');
+    title.textContent = track.title || track.videoId;
+    const sub = document.createElement('span');
+    sub.textContent = track.duration > 0
+      ? `${track.artist || 'YouTube'} · ${formatTime(track.duration)}`
+      : (track.artist || 'YouTube');
+    meta.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'track-actions';
+
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.className = 'btn btn-primary btn-sm';
+    playBtn.textContent = 'Play';
+    playBtn.disabled = disabled;
+    playBtn.addEventListener('click', () => onPlayNow(track));
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn btn-secondary btn-sm';
+    addBtn.textContent = '+ Queue';
+    addBtn.disabled = disabled;
+    addBtn.addEventListener('click', () => onQueueAdd(track));
+
+    actions.append(playBtn, addBtn);
+    li.append(meta, actions);
+    listEl.appendChild(li);
+  }
+}
+
+function renderRemoteQueue(queue, currentIndex, interactive) {
+  $('remote-queue-count').textContent = String(queue.length);
+  const listEl = $('remote-queue-list');
+  listEl.replaceChildren();
+  if (queue.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'remote-empty';
+    empty.textContent = 'Queue is empty. Search above to play songs on the host.';
+    listEl.appendChild(empty);
+    return;
+  }
+  queue.forEach((track, idx) => {
+    const li = document.createElement('li');
+    li.className = `track-row ${idx === currentIndex ? 'is-current' : ''}`;
+
+    const meta = document.createElement('div');
+    meta.className = 'track-meta';
+    const title = document.createElement('strong');
+    title.textContent = idx === currentIndex ? `▶ ${track.title || track.videoId}` : (track.title || track.videoId);
+    const sub = document.createElement('span');
+    sub.textContent = track.artist || 'YouTube';
+    meta.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'track-actions';
+
+    if (idx !== currentIndex) {
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'btn btn-secondary btn-sm';
+      playBtn.textContent = 'Play';
+      playBtn.disabled = !interactive;
+      playBtn.addEventListener('click', () => remoteController?.sendQueueCommand('queuePlayIndex', { index: idx }));
+      actions.appendChild(playBtn);
+    }
+
+    const rmBtn = document.createElement('button');
+    rmBtn.type = 'button';
+    rmBtn.className = 'btn btn-danger btn-sm';
+    rmBtn.textContent = '×';
+    rmBtn.setAttribute('aria-label', `Remove ${track.title || 'track'}`);
+    rmBtn.disabled = !interactive;
+    rmBtn.addEventListener('click', () => remoteController?.sendQueueCommand('queueRemove', { index: idx }));
+    actions.appendChild(rmBtn);
+
+    li.append(meta, actions);
+    listEl.appendChild(li);
+  });
+}
+
+async function runSearch(query) {
+  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Search failed');
+  return Array.isArray(data.results) ? data.results : [];
 }
 
 function enterRemoteMode(prefillRoom = '') {
@@ -360,6 +548,70 @@ function bindEvents() {
 
   $('host-enable-toggle').addEventListener('change', (ev) => {
     hostController?.setEnabled(ev.target.checked);
+  });
+
+  $('btn-source-extension').addEventListener('click', () => {
+    hostController?.setPlayerMode('extension');
+  });
+
+  $('btn-source-guest').addEventListener('click', () => {
+    hostController?.setPlayerMode('guest');
+  });
+
+  $('host-guest-search-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const q = $('host-guest-search-input').value.trim();
+    if (!q) return;
+    const listEl = $('host-guest-results');
+    try {
+      const results = await runSearch(q);
+      renderSearchResults(listEl, results.slice(0, 5), {
+        onPlayNow: (track) => {
+          hostController?.runLocalGuestCommand({ action: 'queuePlayNow', track });
+          listEl.hidden = true;
+        },
+        onQueueAdd: (track) => {
+          hostController?.runLocalGuestCommand({ action: 'queueAdd', track });
+        },
+      });
+    } catch (err) {
+      hostController?.handleGuestError(err instanceof Error ? err.message : 'Search failed');
+    }
+  });
+
+  $('remote-search-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const q = $('remote-search-input').value.trim();
+    if (!q) return;
+    const statusEl = $('remote-search-status');
+    const listEl = $('remote-search-results');
+    statusEl.textContent = 'Searching…';
+    statusEl.hidden = false;
+    listEl.hidden = true;
+    try {
+      const results = await runSearch(q);
+      if (results.length === 0) {
+        statusEl.textContent = 'No results found. Try another query or paste a YouTube link.';
+        return;
+      }
+      statusEl.hidden = true;
+      renderSearchResults(listEl, results.slice(0, 6), {
+        onPlayNow: (track) => {
+          remoteController?.sendQueueCommand('queuePlayNow', { track });
+          listEl.hidden = true;
+          $('remote-search-input').value = '';
+        },
+        onQueueAdd: (track) => {
+          remoteController?.sendQueueCommand('queueAdd', { track });
+        },
+      });
+    } catch (err) {
+      statusEl.textContent = err instanceof Error ? err.message : 'Search failed.';
+    }
+  });
+
+  $('btn-queue-clear').addEventListener('click', () => {
+    remoteController?.sendQueueCommand('queueClear');
   });
 
   const setupDrawer = $('host-setup-drawer');

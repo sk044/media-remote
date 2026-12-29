@@ -53,6 +53,17 @@
         <span id="pill-media" class="pill" data-status="warn">Tab: Waiting…</span>
       </div>
 
+      <div class="card mode-switch-card">
+        <div class="mode-switch-head">
+          <strong>Playback Source</strong>
+          <span class="mode-switch-hint">Use Built-In Guest Player on Chromebook Guest Mode or any browser without extensions.</span>
+        </div>
+        <div class="segmented" role="group" aria-label="Playback source mode">
+          <button id="btn-source-extension" type="button" class="seg-btn is-active" aria-pressed="true">Extension Bridge</button>
+          <button id="btn-source-guest" type="button" class="seg-btn" aria-pressed="false">Built-In Guest Player (No Extension)</button>
+        </div>
+      </div>
+
       <div id="host-lan-warning" class="status-banner" data-tone="warn" role="status" hidden>
         Server is bound to localhost only. Restart with <code>npm run start:lan</code> (or <code>HOST=0.0.0.0</code>) so your phone on the same Wi-Fi can connect.
       </div>
@@ -85,6 +96,22 @@
         </div>
 
         <div class="host-right-col">
+          <div id="host-guest-card" class="card guest-player-card" hidden>
+            <div class="card-head">
+              <h3>Built-In Guest Player</h3>
+              <span class="transport-tag is-p2p">Zero Extension</span>
+            </div>
+            <div id="host-guest-notice" class="status-banner" data-tone="warn" role="status" hidden></div>
+            <div id="host-guest-stage" class="guest-video-stage">
+              <div class="guest-stage-placeholder">Search or queue a song from your phone (or below) to start playback here.</div>
+            </div>
+            <form id="host-guest-search-form" class="search-form">
+              <input id="host-guest-search-input" type="text" placeholder="Search YouTube or paste link…" aria-label="Search YouTube or paste link" />
+              <button type="submit" class="btn btn-secondary">Search</button>
+            </form>
+            <ul id="host-guest-results" class="track-list" hidden></ul>
+          </div>
+
           <div class="card now-playing-mini">
             <div class="card-head">
               <h3>Now Playing</h3>
@@ -202,6 +229,32 @@
         <div class="volume-row">
           <button id="btn-mute" type="button" class="btn btn-secondary btn-sm" aria-label="Toggle mute">100%</button>
           <input id="remote-volume" class="slider" type="range" min="0" max="100" value="100" aria-label="Volume" />
+        </div>
+      </div>
+
+      <div id="remote-guest-card" class="card guest-remote-card" hidden>
+        <div class="card-head">
+          <h3>Search &amp; Queue</h3>
+          <span class="transport-tag is-p2p">Guest Player</span>
+        </div>
+        <form id="remote-search-form" class="search-form">
+          <input
+            id="remote-search-input"
+            type="text"
+            placeholder="Search song or paste YouTube link…"
+            aria-label="Search songs or paste YouTube link"
+          />
+          <button id="btn-remote-search" type="submit" class="btn btn-primary">Search</button>
+        </form>
+        <p id="remote-search-status" class="search-status" hidden></p>
+        <ul id="remote-search-results" class="track-list" hidden></ul>
+
+        <div class="queue-section">
+          <div class="card-head">
+            <h4>Up Next Queue (<span id="remote-queue-count">0</span>)</h4>
+            <button id="btn-queue-clear" type="button" class="btn btn-ghost btn-sm">Clear</button>
+          </div>
+          <ul id="remote-queue-list" class="track-list"></ul>
         </div>
       </div>
     </section>
