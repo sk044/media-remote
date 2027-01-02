@@ -13,6 +13,7 @@ export const COMMANDS = Object.freeze([
   'queueAdd',
   'queuePlayNow',
   'queuePlayIndex',
+  'queueMove',
   'queueRemove',
   'queueClear',
 ]);
@@ -50,6 +51,9 @@ export function sanitizeTrack(raw) {
     artist: typeof raw.artist === 'string' ? raw.artist.trim().slice(0, 120) : '',
     artwork: sanitizeHttpUrl(raw.artwork),
     duration,
+    ...(typeof raw.addedBy === 'string' && raw.addedBy.trim()
+      ? { addedBy: raw.addedBy.trim().slice(0, 32) }
+      : {}),
   };
 }
 
@@ -145,6 +149,15 @@ export function validateCommand(payload) {
     }
     return { ok: true, command: { action, index } };
   }
+  if (action === 'queueMove') {
+    const { from, to } = payload;
+    const validFrom = typeof from === 'number' && Number.isInteger(from) && from >= 0 && from < MAX_QUEUE_LENGTH;
+    const validTo = typeof to === 'number' && Number.isInteger(to) && to >= 0 && to < MAX_QUEUE_LENGTH;
+    if (!validFrom || !validTo) {
+      return { ok: false, code: ERROR_CODES.INVALID_COMMAND, message: 'queueMove requires valid integer from and to indices' };
+    }
+    return { ok: true, command: { action, from, to } };
+  }
   return { ok: true, command: { action } };
 }
 
@@ -164,8 +177,19 @@ export function createEmptyMediaState(reason = null, playerMode = 'extension') {
     muted: false,
     queue: [],
     queueIndex: -1,
+    remoteCount: 0,
+    lastActivity: null,
     updatedAt: Date.now(),
   };
+}
+
+function sanitizeActivity(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 120) : '';
+  if (!text) return null;
+  const actor = typeof raw.actor === 'string' ? raw.actor.trim().slice(0, 32) : 'Someone';
+  const at = typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : Date.now();
+  return { actor: actor || 'Someone', text, at };
 }
 
 export function normalizeMediaState(raw) {
@@ -197,6 +221,10 @@ export function normalizeMediaState(raw) {
   if (queue.length > 0 && typeof raw.queueIndex === 'number' && Number.isInteger(raw.queueIndex)) {
     queueIndex = Math.min(queue.length - 1, Math.max(-1, raw.queueIndex));
   }
+  const remoteCount =
+    typeof raw.remoteCount === 'number' && Number.isInteger(raw.remoteCount) && raw.remoteCount >= 0
+      ? raw.remoteCount
+      : 0;
 
   return {
     available,
@@ -213,6 +241,8 @@ export function normalizeMediaState(raw) {
     muted: Boolean(raw.muted),
     queue,
     queueIndex,
+    remoteCount,
+    lastActivity: sanitizeActivity(raw.lastActivity),
     updatedAt,
   };
 }

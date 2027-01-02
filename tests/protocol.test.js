@@ -122,3 +122,28 @@ test('normalizeMediaState sanitizes playerMode, queue, and queueIndex', () => {
   assert.deepEqual(defaultState.queue, []);
   assert.equal(defaultState.queueIndex, -1);
 });
+
+test('validateCommand supports queueMove and preserves addedBy on tracks', () => {
+  assert.deepEqual(validateCommand({ action: 'queueMove', from: 2, to: 0 }), {
+    ok: true,
+    command: { action: 'queueMove', from: 2, to: 0 },
+  });
+  assert.equal(validateCommand({ action: 'queueMove', from: -1, to: 0 }).ok, false);
+  assert.equal(validateCommand({ action: 'queueMove', from: 0, to: 1.5 }).ok, false);
+  assert.equal(validateCommand({ action: 'queueMove', from: 0, to: 999 }).ok, false);
+
+  const addRes = validateCommand({
+    action: 'queueAdd',
+    track: { videoId: 'dX3k_QDnzHE', title: 'Song', addedBy: '  Alex  ' },
+  });
+  assert.equal(addRes.ok, true);
+  assert.equal(addRes.command.track.addedBy, 'Alex');
+
+  const state = normalizeMediaState({
+    available: true,
+    remoteCount: 3,
+    lastActivity: { actor: 'Alex', text: 'reordered queue', at: 12345 },
+  });
+  assert.equal(state.remoteCount, 3);
+  assert.deepEqual(state.lastActivity, { actor: 'Alex', text: 'reordered queue', at: 12345 });
+});
