@@ -6,24 +6,16 @@
 
   const adapter = globalThis.__createYouTubeMusicAdapter({ doc: document, nav: navigator });
 
-  const pushState = (state) => {
-    try {
-      extApi.runtime.sendMessage({ type: 'ytm-state-update', state }, () => {
-        void extApi.runtime.lastError;
-      });
-    } catch {
-      // Extension context may have reloaded.
-    }
-  };
-
-  adapter.subscribe(pushState);
-  pushState(adapter.getState());
-
+  // Register message listener FIRST so background get-state / execute-command always work
   extApi.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg !== 'object') return false;
 
     if (msg.type === 'get-state') {
-      sendResponse({ ok: true, state: adapter.getState() });
+      try {
+        sendResponse({ ok: true, state: adapter.getState() });
+      } catch (err) {
+        sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
       return false;
     }
 
@@ -37,4 +29,21 @@
 
     return false;
   });
+
+  const pushState = (state) => {
+    try {
+      extApi.runtime.sendMessage({ type: 'ytm-state-update', state }, () => {
+        void extApi.runtime.lastError;
+      });
+    } catch {
+      // Extension context may have reloaded.
+    }
+  };
+
+  try {
+    adapter.subscribe(pushState);
+    pushState(adapter.getState());
+  } catch {
+    // Listener remains active even if DOM observer setup fails on initial load.
+  }
 })();

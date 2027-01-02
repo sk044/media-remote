@@ -9,6 +9,7 @@ export function createBackgroundRouter({
   const hostPorts = new Set();
   const mediaTabs = new Map();
   let unreachableMediaTabCount = 0;
+  let lastTabError = '';
 
   function getActiveMedia() {
     const entries = Array.from(mediaTabs.entries()).map(([tabId, entry]) => ({
@@ -19,7 +20,11 @@ export function createBackgroundRouter({
     const best = selectBestMediaTab(entries);
     if (!best) {
       const reason = unreachableMediaTabCount > 0 ? 'TAB_NEEDS_REFRESH' : 'NO_MEDIA_TAB';
-      return { tabId: null, state: createUnavailableState(reason) };
+      const state = createUnavailableState(reason);
+      if (unreachableMediaTabCount > 0 && lastTabError) {
+        state.errorDetail = lastTabError;
+      }
+      return { tabId: null, state };
     }
     return best;
   }
@@ -52,6 +57,7 @@ export function createBackgroundRouter({
   function updateMediaTab(tabId, state) {
     mediaTabs.set(tabId, { state, lastSeenAt: Date.now() });
     unreachableMediaTabCount = 0;
+    lastTabError = '';
     broadcastState();
   }
 
@@ -63,16 +69,23 @@ export function createBackgroundRouter({
 
   async function queryTabStateWithAutoInject(tabId) {
     try {
-      return await sendMessageToTab(tabId, { type: 'get-state' });
-    } catch {
+      const res = await sendMessageToTab(tabId, { type: 'get-state' });
+      if (res?.state) return { state: res.state, error: '' };
+      return { state: null, error: res?.error || 'Empty state response from YouTube Music tab' };
+    } catch (firstErr) {
+      const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
       if (typeof injectIntoTab !== 'function') {
-        return null;
+        return { state: null, error: firstMsg };
       }
       try {
         await injectIntoTab(tabId);
-        return await sendMessageToTab(tabId, { type: 'get-state' });
-      } catch {
-        return null;
+        await new Promise((r) => setTimeout(r, 40));
+        const res = await sendMessageToTab(tabId, { type: 'get-state' });
+        if (res?.state) return { state: res.state, error: '' };
+        return { state: null, error: res?.error || 'Injected script returned empty state' };
+      } catch (injectErr) {
+        const injectMsg = injectErr instanceof Error ? injectErr.message : String(injectErr);
+        return { state: null, error: injectMsg || firstMsg };
       }
     }
   }
@@ -81,28 +94,31 @@ export function createBackgroundRouter({
     let tabs = [];
     try {
       tabs = await queryMediaTabs();
-    } catch {
+    } catch (err) {
+      lastTabError = err instanceof Error ? err.message : String(err);
       return;
     }
     const activeIds = new Set();
     let unreachable = 0;
+    let latestErr = '';
 
     for (const tab of tabs) {
       if (typeof tab?.id !== 'number') continue;
       activeIds.add(tab.id);
-      const res = await queryTabStateWithAutoInject(tab.id);
-      if (res?.state) {
+      const { state, error } = await queryTabStateWithAutoInject(tab.id);
+      if (state) {
         const prev = mediaTabs.get(tab.id);
         const unchanged =
           prev &&
-          prev.state?.title === res.state.title &&
-          prev.state?.isPlaying === res.state.isPlaying;
+          prev.state?.title === state.title &&
+          prev.state?.isPlaying === state.isPlaying;
         mediaTabs.set(tab.id, {
-          state: res.state,
+          state,
           lastSeenAt: unchanged ? prev.lastSeenAt : Date.now(),
         });
       } else {
         unreachable += 1;
+        if (error) latestErr = error;
       }
     }
     for (const tabId of Array.from(mediaTabs.keys())) {
@@ -111,6 +127,7 @@ export function createBackgroundRouter({
       }
     }
     unreachableMediaTabCount = unreachable;
+    lastTabError = unreachable > 0 ? latestErr : '';
     broadcastState();
   }
 
@@ -121,7 +138,7 @@ export function createBackgroundRouter({
       active = getActiveMedia();
     }
     if (active.tabId === null) {
-      return { ok: false, state: active.state, error: active.state.reason || 'NO_MEDIA_TAB' };
+      return { ok: false, state: active.state, error: active.state.errorDetail || active.state.reason || 'NO_MEDIA_TAB' };
     }
     try {
       const response = await sendMessageToTab(active.tabId, { type: 'execute-command', command });
@@ -162,7 +179,7 @@ if (extApi?.runtime?.onConnect && extApi?.tabs) {
   });
 
   extApi.runtime.onConnect.addListener((port) => {
-    if (port.name !== 'media-remote-host') return;
+    if (port.name !== 'media-remote-host' && port.name !== 'media-remote-popup') return;
     router.registerHostPort(port);
     router.refreshMediaTabs();
 
@@ -206,9 +223,13 @@ if (extApi?.runtime?.onConnect && extApi?.tabs) {
     router.removeMediaTab(tabId);
   });
 
-  extApi.tabs.onUpdated?.addListener((tabId, changeInfo) => {
+  extApi.tabs.onUpdated?.addListener((tabId, changeInfo, tab) => {
     if (typeof changeInfo?.url === 'string' && !changeInfo.url.startsWith('https://music.youtube.com/')) {
       router.removeMediaTab(tabId);
+      return;
+    }
+    if (changeInfo?.status === 'complete' && typeof tab?.url === 'string' && tab.url.startsWith('https://music.youtube.com/')) {
+      router.refreshMediaTabs();
     }
   });
 }

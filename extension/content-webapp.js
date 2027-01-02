@@ -1,6 +1,6 @@
 (() => {
   const NS = 'media-remote:ext';
-  const VERSION = '1.0.1';
+  const VERSION = '1.0.2';
   const ALLOWED_ORIGINS = new Set(['https://media-remote-sk044.onrender.com']);
   const extApi = globalThis.chrome || globalThis.browser;
   if (!extApi?.runtime?.connect) return;

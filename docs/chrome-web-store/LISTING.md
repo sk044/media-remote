@@ -2,7 +2,7 @@
 
 ## 1. Upload Package
 Run `npm run pack:chrome` to build the store-ready zip at:
-- `dist/media-remote-chrome-v1.0.1.zip`
+- `dist/media-remote-chrome-v1.0.2.zip`
 
 ## 2. Store Listing Copy
 

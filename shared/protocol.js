@@ -231,6 +231,9 @@ export function normalizeMediaState(raw) {
     playerMode,
     adapter: typeof raw.adapter === 'string' && raw.adapter ? raw.adapter : null,
     reason: typeof raw.reason === 'string' && raw.reason ? raw.reason : null,
+    ...(typeof raw.errorDetail === 'string' && raw.errorDetail.trim()
+      ? { errorDetail: raw.errorDetail.trim().slice(0, 200) }
+      : {}),
     title: typeof raw.title === 'string' ? raw.title : '',
     artist: typeof raw.artist === 'string' ? raw.artist : '',
     artwork: sanitizeHttpUrl(raw.artwork),

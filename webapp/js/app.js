@@ -237,10 +237,12 @@ function renderHostState(s) {
     }
   } else {
     npTitle.textContent = s.mediaState.reason === 'TAB_NEEDS_REFRESH'
-      ? 'Refresh your YouTube Music tab'
+      ? 'YouTube Music tab needs permission or reload'
       : 'No media tab detected';
     npArtist.textContent = s.mediaState.reason === 'TAB_NEEDS_REFRESH'
-      ? 'YouTube Music is open, but needs one reload so the extension can attach.'
+      ? (s.mediaState.errorDetail
+          ? `Details: ${s.mediaState.errorDetail}`
+          : 'Open the extension popup to grant YouTube Music access or click Re-sync.')
       : s.extensionConnected
         ? 'Open music.youtube.com in another tab on this browser.'
         : 'Install & enable the Media Remote Bridge extension below.';

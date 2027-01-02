@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Media Remote Bridge",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Bridges browser media tabs (starting with YouTube Music) to your Media Remote webapp over Wi-Fi.",
   "icons": {
     "16": "icons/icon-16.png",

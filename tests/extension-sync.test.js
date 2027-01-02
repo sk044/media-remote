@@ -62,11 +62,11 @@ test('background router auto-injects into already-open music.youtube.com tab whe
   assert.equal(hostMessages.at(-1).state.title, 'Midnight City');
 });
 
-test('background router reports TAB_NEEDS_REFRESH (not NO_MEDIA_TAB) when YTM tab exists but cannot be reached', async () => {
+test('background router reports TAB_NEEDS_REFRESH with exact errorDetail when YTM tab exists but cannot be reached', async () => {
   const hostMessages = [];
   const router = createBackgroundRouter({
     queryMediaTabs: async () => [{ id: 88, url: 'https://music.youtube.com/' }],
-    injectIntoTab: async () => { throw new Error('cannot inject'); },
+    injectIntoTab: async () => { throw new Error('Cannot access contents of url https://music.youtube.com/'); },
     sendMessageToTab: async () => { throw new Error('Receiving end does not exist'); },
   });
 
@@ -75,4 +75,66 @@ test('background router reports TAB_NEEDS_REFRESH (not NO_MEDIA_TAB) when YTM ta
 
   assert.equal(hostMessages.at(-1).state.available, false);
   assert.equal(hostMessages.at(-1).state.reason, 'TAB_NEEDS_REFRESH');
+  assert.match(hostMessages.at(-1).state.errorDetail || '', /Cannot access contents of url/);
+});
+
+test('background router keeps Host webapp port and Extension Popup port in live sync across commands', async () => {
+  let playing = false;
+  const hostMessages = [];
+  const popupMessages = [];
+
+  const router = createBackgroundRouter({
+    queryMediaTabs: async () => [{ id: 55, url: 'https://music.youtube.com/watch?v=dX3k_QDnzHE' }],
+    sendMessageToTab: async (_tabId, msg) => {
+      if (msg.type === 'execute-command' && msg.command.action === 'togglePlay') {
+        playing = !playing;
+      }
+      return {
+        ok: true,
+        state: {
+          available: true,
+          adapter: 'youtube-music',
+          title: 'Midnight City',
+          artist: 'M83',
+          isPlaying: playing,
+          currentTime: 25,
+          duration: 244,
+          volume: 0.8,
+          muted: false,
+        },
+      };
+    },
+  });
+
+  const hostPort = { postMessage: (m) => hostMessages.push(m) };
+  const popupPort = { postMessage: (m) => popupMessages.push(m) };
+  router.registerHostPort(hostPort);
+  router.registerHostPort(popupPort);
+  await router.refreshMediaTabs();
+
+  assert.equal(hostMessages.at(-1).state.isPlaying, false);
+  assert.equal(popupMessages.at(-1).state.isPlaying, false);
+
+  // Command triggered from popup -> updates BOTH popup and host port!
+  await router.handleHostCommand({ action: 'togglePlay' });
+  assert.equal(hostMessages.at(-1).state.isPlaying, true);
+  assert.equal(popupMessages.at(-1).state.isPlaying, true);
+
+  // Direct update from YTM tab -> updates BOTH popup and host port!
+  router.updateMediaTab(55, {
+    available: true,
+    adapter: 'youtube-music',
+    title: 'Steve McQueen',
+    artist: 'M83',
+    isPlaying: true,
+  });
+  assert.equal(hostMessages.at(-1).state.title, 'Steve McQueen');
+  assert.equal(popupMessages.at(-1).state.title, 'Steve McQueen');
+});
+
+test('extension popup.html includes synced media controls and permission grant UI', () => {
+  const html = fs.readFileSync(path.join(root, 'extension/popup.html'), 'utf8');
+  for (const id of ['btn-prev', 'btn-play-pause', 'btn-next', 'popup-seek', 'popup-volume', 'btn-mute', 'btn-grant-ytm', 'btn-refresh-sync']) {
+    assert.ok(html.includes(`id="${id}"`), `popup.html missing #${id}`);
+  }
 });
