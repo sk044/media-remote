@@ -30,6 +30,12 @@ export class RemoteController {
     this._scrubbing = false;
   }
 
+  setDeviceName(name) {
+    if (typeof name === 'string' && name.trim()) {
+      this._deviceName = name.trim().slice(0, 32);
+    }
+  }
+
   joinRoom(code) {
     const normalized = normalizeRoomCode(code);
     if (!normalized) {

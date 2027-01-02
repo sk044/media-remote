@@ -188,6 +188,34 @@ export class GuestPlayer {
           return { ok: true, state: this.getState() };
         }
 
+        case 'queueMove': {
+          const { from, to } = command;
+          if (
+            !Number.isInteger(from) ||
+            !Number.isInteger(to) ||
+            from < 0 ||
+            from >= this._queue.length ||
+            to < 0 ||
+            to >= this._queue.length
+          ) {
+            return { ok: false, error: 'INVALID_INDEX' };
+          }
+          if (from === to) {
+            return { ok: true, state: this.getState() };
+          }
+          const [moved] = this._queue.splice(from, 1);
+          this._queue.splice(to, 0, moved);
+          if (this._queueIndex === from) {
+            this._queueIndex = to;
+          } else if (from < this._queueIndex && to >= this._queueIndex) {
+            this._queueIndex -= 1;
+          } else if (from > this._queueIndex && to <= this._queueIndex) {
+            this._queueIndex += 1;
+          }
+          this._emitState();
+          return { ok: true, state: this.getState() };
+        }
+
         case 'queueRemove': {
           const idx = command.index;
           if (!Number.isInteger(idx) || idx < 0 || idx >= this._queue.length) {

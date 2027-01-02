@@ -173,4 +173,103 @@ test('RemoteController sends validated queue commands when guest mode and host e
   assert.equal(remote.sendQueueCommand('queueRemove', { index: 0 }), true);
   assert.equal(sent.at(-1).command.action, 'queueRemove');
   assert.equal(sent.at(-1).command.index, 0);
+
+  assert.equal(remote.sendQueueCommand('queueMove', { from: 1, to: 0 }), true);
+  assert.equal(sent.at(-1).command.action, 'queueMove');
+  assert.equal(sent.at(-1).command.from, 1);
+  assert.equal(sent.at(-1).command.to, 0);
+});
+
+test('GuestPlayer queueMove reorders tracks and preserves active queueIndex without restarting playback', async () => {
+  const yt = createMockYtFactory();
+  const trackC = { videoId: 'ccccccccccc', title: 'Track C', artist: 'Artist C', artwork: '', duration: 200 };
+  const gp = new GuestPlayer({ playerFactory: yt.factory, pollIntervalMs: 60000 });
+  try {
+    gp.start();
+    await gp.sendCommand({ action: 'queueAdd', track: trackA });
+    await gp.sendCommand({ action: 'queueAdd', track: trackB });
+    await gp.sendCommand({ action: 'queueAdd', track: trackC });
+    await gp.sendCommand({ action: 'queuePlayIndex', index: 1 }); // playing Track B (index 1)
+    const loadCountBefore = yt.loaded.length;
+
+    // Move Track C (2) above Track B (to index 0) -> [C, A, B], current index shifts 1 -> 2
+    await gp.sendCommand({ action: 'queueMove', from: 2, to: 0 });
+    let s = gp.getState();
+    assert.deepEqual(s.queue.map((t) => t.videoId), ['ccccccccccc', 'aaaaaaaaaaa', 'bbbbbbbbbbb']);
+    assert.equal(s.queueIndex, 2);
+    assert.equal(s.title, 'Track B');
+    assert.equal(yt.loaded.length, loadCountBefore, 'reordering must not reload playing video');
+
+    // Move currently playing Track B (2) to index 0 -> [B, C, A], current index becomes 0
+    await gp.sendCommand({ action: 'queueMove', from: 2, to: 0 });
+    s = gp.getState();
+    assert.deepEqual(s.queue.map((t) => t.videoId), ['bbbbbbbbbbb', 'ccccccccccc', 'aaaaaaaaaaa']);
+    assert.equal(s.queueIndex, 0);
+    assert.equal(s.title, 'Track B');
+
+    // Move Track C (1) after Track A (2) -> [B, A, C], current index stays 0
+    await gp.sendCommand({ action: 'queueMove', from: 1, to: 2 });
+    s = gp.getState();
+    assert.deepEqual(s.queue.map((t) => t.videoId), ['bbbbbbbbbbb', 'aaaaaaaaaaa', 'ccccccccccc']);
+    assert.equal(s.queueIndex, 0);
+  } finally {
+    gp.stop();
+  }
+});
+
+test('Multi-user HostController serializes concurrent edits, stamps addedBy, and broadcasts remoteCount + lastActivity', async () => {
+  const yt = createMockYtFactory();
+  const broadcasts = [];
+  let host;
+  const guestPlayer = new GuestPlayer({
+    playerFactory: yt.factory,
+    onMediaState: (s) => host.handleGuestMediaState(s),
+    pollIntervalMs: 60000,
+  });
+
+  host = new HostController({
+    bridge: { start() {}, stop() {}, isConnected: () => false, sendCommand: async () => ({ ok: false }) },
+    guestPlayer,
+    transport: {
+      connect() {},
+      disconnect() {},
+      sendSignal(m) { broadcasts.push(m); },
+      sendP2P() { return false; },
+      initiatePeer: async () => {},
+      closePeer() {},
+      closeAllPeers() {},
+      getPeerMode: () => 'relay',
+    },
+  });
+
+  try {
+    host.setPlayerMode('guest');
+    host.setEnabled(true);
+    await host.handleIncomingMessage({ type: MSG_TYPES.HOST_REMOTE_JOINED, remote: { id: 'r1', deviceName: 'Shubham' } });
+    await host.handleIncomingMessage({ type: MSG_TYPES.HOST_REMOTE_JOINED, remote: { id: 'r2', deviceName: 'Alex' } });
+    assert.equal(host.state.mediaState.remoteCount, 2);
+
+    // Both users add tracks concurrently
+    await Promise.all([
+      host.handleIncomingMessage({ type: MSG_TYPES.HOST_COMMAND, remoteId: 'r1', command: { action: 'queueAdd', track: trackA } }),
+      host.handleIncomingMessage({ type: MSG_TYPES.HOST_COMMAND, remoteId: 'r2', command: { action: 'queueAdd', track: trackB } }),
+    ]);
+
+    assert.equal(host.state.mediaState.queue.length, 2);
+    assert.equal(host.state.mediaState.queue[0].addedBy, 'Shubham');
+    assert.equal(host.state.mediaState.queue[1].addedBy, 'Alex');
+    assert.equal(host.state.mediaState.lastActivity.actor, 'Alex');
+    assert.equal(host.state.mediaState.remoteCount, 2);
+
+    // Alex reorders queue so Track B is first; Shubham toggles pause
+    await host.handleIncomingMessage({ type: MSG_TYPES.HOST_COMMAND, remoteId: 'r2', command: { action: 'queueMove', from: 1, to: 0 } });
+    assert.deepEqual(host.state.mediaState.queue.map((t) => t.videoId), ['bbbbbbbbbbb', 'aaaaaaaaaaa']);
+    assert.equal(host.state.mediaState.lastActivity.actor, 'Alex');
+
+    await host.handleIncomingMessage({ type: MSG_TYPES.HOST_COMMAND, remoteId: 'r1', command: { action: 'pause' } });
+    assert.equal(host.state.mediaState.isPlaying, false);
+    assert.equal(host.state.mediaState.lastActivity.actor, 'Shubham');
+  } finally {
+    guestPlayer.stop();
+  }
 });
