@@ -145,3 +145,74 @@ export async function searchYouTube(query, { fetchImpl = globalThis.fetch, limit
 
   return results;
 }
+
+export async function getYouTubeSuggestions(
+  { videoId = '', excludeIds = [], limit = 8 } = {},
+  { fetchImpl = globalThis.fetch } = {}
+) {
+  const excluded = new Set(
+    (Array.isArray(excludeIds) ? excludeIds : []).filter((id) => typeof id === 'string' && VIDEO_ID_RE.test(id))
+  );
+  const seedId = typeof videoId === 'string' && VIDEO_ID_RE.test(videoId.trim()) ? videoId.trim() : '';
+
+  if (seedId) {
+    excluded.add(seedId);
+    try {
+      const res = await fetchWithTimeout(fetchImpl, 'https://music.youtube.com/youtubei/v1/next', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20241126.01.00',
+              hl: 'en',
+              gl: 'US',
+            },
+          },
+          videoId: seedId,
+          playlistId: `RDAMVM${seedId}`,
+          enablePersistentPlaylistPanel: true,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        const tabs = data?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
+        const panel = tabs[0]?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents || [];
+        const results = [];
+        for (const entry of panel) {
+          const r = entry?.playlistPanelVideoRenderer;
+          if (!r?.videoId || excluded.has(r.videoId)) continue;
+          excluded.add(r.videoId);
+
+          const title = Array.isArray(r.title?.runs)
+            ? r.title.runs.map((x) => x.text).join('')
+            : r.title?.simpleText || '';
+          const artist = Array.isArray(r.shortBylineText?.runs)
+            ? r.shortBylineText.runs.map((x) => x.text).join('')
+            : 'YouTube Music';
+          const thumbs = r.thumbnail?.thumbnails;
+          const artwork =
+            Array.isArray(thumbs) && thumbs.length > 0
+              ? thumbs[thumbs.length - 1].url
+              : `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`;
+          const duration = parseDurationText(r.lengthText?.simpleText || '');
+
+          const track = sanitizeTrack({ videoId: r.videoId, title, artist, artwork, duration });
+          if (track) results.push(track);
+          if (results.length >= limit) return results;
+        }
+        if (results.length > 0) return results;
+      }
+    } catch {
+      // Fall through to starter music search fallback
+    }
+  }
+
+  const starter = await searchYouTube('top hits music official audio', { fetchImpl, limit: limit + excluded.size });
+  return starter.filter((t) => !excluded.has(t.videoId)).slice(0, limit);
+}

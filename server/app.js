@@ -6,7 +6,7 @@ import { WebSocketServer } from 'ws';
 import QRCode from 'qrcode';
 import { RoomManager } from './room-manager.js';
 import { getLanIps, buildSuggestedOrigin, isLanReachable } from './network.js';
-import { searchYouTube } from './youtube-search.js';
+import { searchYouTube, getYouTubeSuggestions } from './youtube-search.js';
 import { ERROR_CODES, MSG_TYPES, parseMessage } from '../shared/protocol.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -75,6 +75,7 @@ export function createMediaRemoteServer({
   sharedDir = path.join(DEFAULT_ROOT, 'shared'),
   networkInterfacesFn,
   searchFn = searchYouTube,
+  suggestionsFn = getYouTubeSuggestions,
 } = {}) {
   const roomManager = new RoomManager();
   let actualPort = port;
@@ -141,6 +142,25 @@ export function createMediaRemoteServer({
           sendJson(res, 200, { results });
         } catch {
           sendJson(res, 502, { error: 'Search temporarily unavailable. Try pasting a direct YouTube link.' });
+        }
+        return;
+      }
+
+      if (pathname === '/api/suggestions') {
+        const videoId = (url.searchParams.get('videoId') || '').trim();
+        if (videoId && !/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+          sendJson(res, 400, { error: 'Invalid videoId parameter' });
+          return;
+        }
+        const rawExclude = (url.searchParams.get('exclude') || '').trim();
+        const excludeIds = rawExclude
+          ? rawExclude.split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9_-]{11}$/.test(s)).slice(0, 60)
+          : [];
+        try {
+          const suggestions = await suggestionsFn({ videoId, excludeIds, limit: 8 });
+          sendJson(res, 200, { suggestions });
+        } catch {
+          sendJson(res, 502, { error: 'Suggestions temporarily unavailable.' });
         }
         return;
       }

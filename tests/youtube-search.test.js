@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractYouTubeVideoId, parseDurationText, searchYouTube } from '../server/youtube-search.js';
+import { extractYouTubeVideoId, parseDurationText, searchYouTube, getYouTubeSuggestions } from '../server/youtube-search.js';
 import { createMediaRemoteServer } from '../server/app.js';
 
 test('extractYouTubeVideoId handles watch, music.youtube.com, youtu.be, shorts, and bare IDs', () => {
@@ -97,6 +97,78 @@ test('GET /api/search validates query and returns results JSON', async () => {
     const body = await okRes.json();
     assert.equal(body.results.length, 1);
     assert.equal(body.results[0].title, 'Hit for midnight');
+  } finally {
+    await app.stop();
+  }
+});
+
+test('getYouTubeSuggestions fetches YTM Radio tracks and excludes seed + queued videoIds', async () => {
+  const fakeFetch = async (url) => {
+    assert.ok(url.includes('music.youtube.com/youtubei/v1/next'));
+    return {
+      ok: true,
+      async json() {
+        return {
+          contents: {
+            singleColumnMusicWatchNextResultsRenderer: {
+              tabbedRenderer: {
+                watchNextTabbedResultsRenderer: {
+                  tabs: [
+                    {
+                      tabRenderer: {
+                        content: {
+                          musicQueueRenderer: {
+                            content: {
+                              playlistPanelRenderer: {
+                                contents: [
+                                  { playlistPanelVideoRenderer: { videoId: 'dX3k_QDnzHE', title: { runs: [{ text: 'Midnight City' }] }, shortBylineText: { runs: [{ text: 'M83' }] }, lengthText: { simpleText: '4:04' } } },
+                                  { playlistPanelVideoRenderer: { videoId: 'a8Iqskd_Vq8', title: { runs: [{ text: 'Steve McQueen' }] }, shortBylineText: { runs: [{ text: 'M83' }] }, lengthText: { simpleText: '3:49' } } },
+                                  { playlistPanelVideoRenderer: { videoId: '5dPwBWvmcbQ', title: { runs: [{ text: 'Justice Track' }] }, shortBylineText: { runs: [{ text: 'Justice' }] }, lengthText: { simpleText: '3:45' } } },
+                                ],
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        };
+      },
+    };
+  };
+
+  const suggestions = await getYouTubeSuggestions(
+    { videoId: 'dX3k_QDnzHE', excludeIds: ['a8Iqskd_Vq8'], limit: 5 },
+    { fetchImpl: fakeFetch }
+  );
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].videoId, '5dPwBWvmcbQ');
+  assert.equal(suggestions[0].title, 'Justice Track');
+  assert.equal(suggestions[0].duration, 225);
+});
+
+test('GET /api/suggestions validates videoId and returns suggestions JSON', async () => {
+  const app = createMediaRemoteServer({
+    host: '127.0.0.1',
+    port: 0,
+    suggestionsFn: async ({ videoId, excludeIds }) => [
+      { videoId: '5dPwBWvmcbQ', title: `Related to ${videoId || 'starter'} (excl ${excludeIds.length})`, artist: 'Justice', artwork: '', duration: 225 },
+    ],
+  });
+  const info = await app.start();
+  try {
+    const bad = await fetch(`http://127.0.0.1:${info.port}/api/suggestions?videoId=not-valid!!`);
+    assert.equal(bad.status, 400);
+
+    const okRes = await fetch(`http://127.0.0.1:${info.port}/api/suggestions?videoId=dX3k_QDnzHE&exclude=a8Iqskd_Vq8,bbbbbbbbbbb`);
+    assert.equal(okRes.status, 200);
+    const body = await okRes.json();
+    assert.equal(body.suggestions.length, 1);
+    assert.equal(body.suggestions[0].title, 'Related to dX3k_QDnzHE (excl 2)');
   } finally {
     await app.stop();
   }
