@@ -4,9 +4,11 @@ import { createUnavailableState } from './adapters/base.js';
 export function createBackgroundRouter({
   sendMessageToTab,
   queryMediaTabs = async () => [],
+  injectIntoTab = null,
 } = {}) {
   const hostPorts = new Set();
   const mediaTabs = new Map();
+  let unreachableMediaTabCount = 0;
 
   function getActiveMedia() {
     const entries = Array.from(mediaTabs.entries()).map(([tabId, entry]) => ({
@@ -16,7 +18,8 @@ export function createBackgroundRouter({
     }));
     const best = selectBestMediaTab(entries);
     if (!best) {
-      return { tabId: null, state: createUnavailableState('NO_MEDIA_TAB') };
+      const reason = unreachableMediaTabCount > 0 ? 'TAB_NEEDS_REFRESH' : 'NO_MEDIA_TAB';
+      return { tabId: null, state: createUnavailableState(reason) };
     }
     return best;
   }
@@ -48,12 +51,29 @@ export function createBackgroundRouter({
 
   function updateMediaTab(tabId, state) {
     mediaTabs.set(tabId, { state, lastSeenAt: Date.now() });
+    unreachableMediaTabCount = 0;
     broadcastState();
   }
 
   function removeMediaTab(tabId) {
     if (mediaTabs.delete(tabId)) {
       broadcastState();
+    }
+  }
+
+  async function queryTabStateWithAutoInject(tabId) {
+    try {
+      return await sendMessageToTab(tabId, { type: 'get-state' });
+    } catch {
+      if (typeof injectIntoTab !== 'function') {
+        return null;
+      }
+      try {
+        await injectIntoTab(tabId);
+        return await sendMessageToTab(tabId, { type: 'get-state' });
+      } catch {
+        return null;
+      }
     }
   }
 
@@ -65,24 +85,24 @@ export function createBackgroundRouter({
       return;
     }
     const activeIds = new Set();
+    let unreachable = 0;
+
     for (const tab of tabs) {
       if (typeof tab?.id !== 'number') continue;
       activeIds.add(tab.id);
-      try {
-        const res = await sendMessageToTab(tab.id, { type: 'get-state' });
-        if (res?.state) {
-          const prev = mediaTabs.get(tab.id);
-          const unchanged =
-            prev &&
-            prev.state?.title === res.state.title &&
-            prev.state?.isPlaying === res.state.isPlaying;
-          mediaTabs.set(tab.id, {
-            state: res.state,
-            lastSeenAt: unchanged ? prev.lastSeenAt : Date.now(),
-          });
-        }
-      } catch {
-        // Content script may not be ready yet in that tab.
+      const res = await queryTabStateWithAutoInject(tab.id);
+      if (res?.state) {
+        const prev = mediaTabs.get(tab.id);
+        const unchanged =
+          prev &&
+          prev.state?.title === res.state.title &&
+          prev.state?.isPlaying === res.state.isPlaying;
+        mediaTabs.set(tab.id, {
+          state: res.state,
+          lastSeenAt: unchanged ? prev.lastSeenAt : Date.now(),
+        });
+      } else {
+        unreachable += 1;
       }
     }
     for (const tabId of Array.from(mediaTabs.keys())) {
@@ -90,13 +110,18 @@ export function createBackgroundRouter({
         mediaTabs.delete(tabId);
       }
     }
+    unreachableMediaTabCount = unreachable;
     broadcastState();
   }
 
   async function handleHostCommand(command) {
-    const active = getActiveMedia();
+    let active = getActiveMedia();
     if (active.tabId === null) {
-      return { ok: false, state: active.state, error: 'NO_MEDIA_TAB' };
+      await refreshMediaTabs();
+      active = getActiveMedia();
+    }
+    if (active.tabId === null) {
+      return { ok: false, state: active.state, error: active.state.reason || 'NO_MEDIA_TAB' };
     }
     try {
       const response = await sendMessageToTab(active.tabId, { type: 'execute-command', command });
@@ -127,6 +152,13 @@ if (extApi?.runtime?.onConnect && extApi?.tabs) {
   const router = createBackgroundRouter({
     sendMessageToTab: (tabId, msg) => extApi.tabs.sendMessage(tabId, msg),
     queryMediaTabs: () => extApi.tabs.query({ url: ['https://music.youtube.com/*'] }),
+    injectIntoTab: extApi.scripting?.executeScript
+      ? (tabId) =>
+          extApi.scripting.executeScript({
+            target: { tabId },
+            files: ['adapters/youtube-music-core.js', 'content-ytm.js'],
+          })
+      : null,
   });
 
   extApi.runtime.onConnect.addListener((port) => {
@@ -136,6 +168,7 @@ if (extApi?.runtime?.onConnect && extApi?.tabs) {
 
     port.onMessage.addListener(async (msg) => {
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'keepalive') return;
       if (msg.type === 'get-state') {
         await router.refreshMediaTabs();
         return;

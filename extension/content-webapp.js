@@ -1,6 +1,6 @@
 (() => {
   const NS = 'media-remote:ext';
-  const VERSION = '1.0.0';
+  const VERSION = '1.0.1';
   const ALLOWED_ORIGINS = new Set(['https://media-remote-sk044.onrender.com']);
   const extApi = globalThis.chrome || globalThis.browser;
   if (!extApi?.runtime?.connect) return;
@@ -15,9 +15,17 @@
   window.__mediaRemoteBridgeInjected = true;
 
   let port = null;
+  let keepaliveTimer = null;
 
   function postToPage(payload) {
     window.postMessage({ ns: NS, direction: 'from-ext', version: VERSION, ...payload }, window.location.origin);
+  }
+
+  function stopKeepalive() {
+    if (keepaliveTimer) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
   }
 
   function ensurePort() {
@@ -26,6 +34,7 @@
       port = extApi.runtime.connect({ name: 'media-remote-host' });
     } catch {
       port = null;
+      stopKeepalive();
       postToPage({ type: 'ext-disconnected' });
       return null;
     }
@@ -45,8 +54,21 @@
     });
     port.onDisconnect.addListener(() => {
       port = null;
+      stopKeepalive();
+      // Always notify page so ExtensionBridge reconnects cleanly if SW merely slept
       postToPage({ type: 'ext-disconnected' });
     });
+
+    if (typeof setInterval === 'function') {
+      stopKeepalive();
+      keepaliveTimer = setInterval(() => {
+        try {
+          port?.postMessage({ type: 'keepalive' });
+        } catch {
+          stopKeepalive();
+        }
+      }, 20000);
+    }
     return port;
   }
 

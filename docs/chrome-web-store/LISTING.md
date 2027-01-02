@@ -2,7 +2,7 @@
 
 ## 1. Upload Package
 Run `npm run pack:chrome` to build the store-ready zip at:
-- `dist/media-remote-chrome-v1.0.0.zip`
+- `dist/media-remote-chrome-v1.0.1.zip`
 
 ## 2. Store Listing Copy
 
@@ -37,6 +37,9 @@ Run `npm run pack:chrome` to build the store-ready zip at:
 
 - **`tabs` justification:**
   `Used to locate open music.youtube.com tabs, prefer an actively playing tab when multiple tabs are open, detect closed/navigated tabs, and open or focus the Media Remote Host tab from the popup.`
+
+- **`scripting` justification:**
+  `Used strictly on music.youtube.com tabs (already covered by host_permissions) to inject the YouTube Music adapter into tabs that were already open before the extension was installed or reloaded, so playback controls connect immediately without forcing a manual page reload.`
 
 - **`host_permissions` (`https://music.youtube.com/*`, `https://media-remote-sk044.onrender.com/*`) justification:**
   `music.youtube.com access is required to read current playback state (title, artist, progress, volume) and execute user-triggered controls. media-remote-sk044.onrender.com access allows the Media Remote Host webapp to communicate with the extension bridge.`

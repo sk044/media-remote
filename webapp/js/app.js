@@ -154,8 +154,13 @@ function renderHostState(s) {
       : 'Guest Player: Ready for songs';
     mediaPill.dataset.status = 'ok';
   } else if (s.mediaState.available) {
-    mediaPill.textContent = `Tab: ${s.mediaState.adapter === 'youtube-music' ? 'YouTube Music' : s.mediaState.adapter || 'Media'}`;
+    mediaPill.textContent = s.mediaState.reason === 'IDLE_NO_SONG'
+      ? 'Tab: YouTube Music (Play a song)'
+      : `Tab: ${s.mediaState.adapter === 'youtube-music' ? 'YouTube Music' : s.mediaState.adapter || 'Media'}`;
     mediaPill.dataset.status = 'ok';
+  } else if (s.mediaState.reason === 'TAB_NEEDS_REFRESH') {
+    mediaPill.textContent = 'Tab: Refresh YouTube Music';
+    mediaPill.dataset.status = 'warn';
   } else {
     mediaPill.textContent = s.extensionConnected ? 'Tab: Open YouTube Music' : 'Tab: Waiting for extension';
     mediaPill.dataset.status = 'warn';
@@ -231,10 +236,14 @@ function renderHostState(s) {
       npArt.hidden = true;
     }
   } else {
-    npTitle.textContent = 'No media tab detected';
-    npArtist.textContent = s.extensionConnected
-      ? 'Open music.youtube.com in another tab on this browser.'
-      : 'Install & enable the Media Remote Bridge extension below.';
+    npTitle.textContent = s.mediaState.reason === 'TAB_NEEDS_REFRESH'
+      ? 'Refresh your YouTube Music tab'
+      : 'No media tab detected';
+    npArtist.textContent = s.mediaState.reason === 'TAB_NEEDS_REFRESH'
+      ? 'YouTube Music is open, but needs one reload so the extension can attach.'
+      : s.extensionConnected
+        ? 'Open music.youtube.com in another tab on this browser.'
+        : 'Install & enable the Media Remote Bridge extension below.';
     npState.textContent = 'Idle';
     npArt.hidden = true;
   }

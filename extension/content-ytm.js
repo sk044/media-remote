@@ -1,9 +1,10 @@
-(async () => {
+(() => {
   const extApi = globalThis.chrome || globalThis.browser;
-  if (!extApi?.runtime?.getURL) return;
+  if (!extApi?.runtime?.onMessage || typeof globalThis.__createYouTubeMusicAdapter !== 'function') return;
+  if (window.__mediaRemoteYtmInjected) return;
+  window.__mediaRemoteYtmInjected = true;
 
-  const { createYouTubeMusicAdapter } = await import(extApi.runtime.getURL('adapters/youtube-music.js'));
-  const adapter = createYouTubeMusicAdapter({ doc: document, nav: navigator });
+  const adapter = globalThis.__createYouTubeMusicAdapter({ doc: document, nav: navigator });
 
   const pushState = (state) => {
     try {
