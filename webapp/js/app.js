@@ -4,6 +4,7 @@ import { ExtensionBridge } from './extension-bridge.js';
 import { GuestPlayer } from './guest-player.js';
 import { HostController } from './host-controller.js';
 import { RemoteController } from './remote-controller.js';
+import { enableQueueDragReorder } from './queue-dnd.js';
 
 function $(id) {
   return document.getElementById(id);
@@ -42,6 +43,31 @@ let lanReachable = true;
 let sessionToken = 0;
 let isSeekDragging = false;
 let isVolDragging = false;
+let isHostQueueDragging = false;
+let isRemoteQueueDragging = false;
+const suggestionCache = new Map(); // seedKey -> Track[]
+let lastHostSuggestionKey = null;
+let lastRemoteSuggestionKey = null;
+let latestHostSuggestions = [];
+let latestRemoteSuggestions = [];
+
+function getStoredUserName() {
+  try {
+    return (window.localStorage.getItem('media-remote:name') || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+function saveUserName(name) {
+  try {
+    if (name && name.trim()) {
+      window.localStorage.setItem('media-remote:name', name.trim().slice(0, 24));
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
 
 const views = {
   landing: $('view-landing'),
@@ -154,6 +180,25 @@ function renderHostState(s) {
     updateHostQr(s.roomCode);
   }
 
+  if (isGuest) {
+    if (!isHostQueueDragging) {
+      renderQueueList($('host-queue-list'), $('host-queue-count'), s.mediaState.queue, s.mediaState.queueIndex, {
+        interactive: true,
+        onPlayIndex: (index) => hostController?.runLocalGuestCommand({ action: 'queuePlayIndex', index }),
+        onRemove: (index) => hostController?.runLocalGuestCommand({ action: 'queueRemove', index }),
+      });
+    }
+    $('btn-host-queue-clear').disabled = s.mediaState.queue.length === 0;
+    syncSuggestionsPanel({
+      panel: 'host',
+      queue: s.mediaState.queue,
+      queueIndex: s.mediaState.queueIndex,
+      interactive: true,
+      onPlayNow: (track) => hostController?.runLocalGuestCommand({ action: 'queuePlayNow', track }),
+      onQueueAdd: (track) => hostController?.runLocalGuestCommand({ action: 'queueAdd', track }),
+    });
+  }
+
   const npTitle = $('host-np-title');
   const npArtist = $('host-np-artist');
   const npArt = $('host-np-art');
@@ -243,6 +288,24 @@ function renderRemoteState(s) {
   if (!showPlayer) return;
 
   $('remote-room-badge').textContent = `Room ${s.roomCode || '------'}`;
+  const usersBadge = $('remote-users-badge');
+  const rc = s.mediaState.remoteCount || 0;
+  if (s.joined && rc > 0) {
+    usersBadge.textContent = `${rc} ${rc === 1 ? 'user' : 'users'}`;
+    usersBadge.hidden = false;
+  } else {
+    usersBadge.hidden = true;
+  }
+
+  const activityBar = $('remote-activity-bar');
+  const act = s.mediaState.lastActivity;
+  if (s.joined && act && act.text) {
+    activityBar.textContent = `${act.actor} ${act.text}`;
+    activityBar.hidden = false;
+  } else {
+    activityBar.hidden = true;
+  }
+
   const tBadge = $('remote-transport-badge');
   tBadge.textContent = s.transportMode === 'p2p' ? 'Wi-Fi P2P' : 'Wi-Fi Relay';
   tBadge.className = `transport-tag ${s.transportMode === 'p2p' ? 'is-p2p' : ''}`;
@@ -320,10 +383,25 @@ function renderRemoteState(s) {
     $('remote-search-input').disabled = !remoteInteractive;
     $('btn-remote-search').disabled = !remoteInteractive;
     $('btn-queue-clear').disabled = !remoteInteractive || ms.queue.length === 0;
+    $('btn-remote-refresh-suggestions').disabled = !remoteInteractive;
     for (const btn of $('remote-search-results').querySelectorAll('button')) {
       btn.disabled = !remoteInteractive;
     }
-    renderRemoteQueue(ms.queue, ms.queueIndex, remoteInteractive);
+    if (!isRemoteQueueDragging) {
+      renderQueueList($('remote-queue-list'), $('remote-queue-count'), ms.queue, ms.queueIndex, {
+        interactive: remoteInteractive,
+        onPlayIndex: (index) => remoteController?.sendQueueCommand('queuePlayIndex', { index }),
+        onRemove: (index) => remoteController?.sendQueueCommand('queueRemove', { index }),
+      });
+    }
+    syncSuggestionsPanel({
+      panel: 'remote',
+      queue: ms.queue,
+      queueIndex: ms.queueIndex,
+      interactive: remoteInteractive,
+      onPlayNow: (track) => remoteController?.sendQueueCommand('queuePlayNow', { track }),
+      onQueueAdd: (track) => remoteController?.sendQueueCommand('queueAdd', { track }),
+    });
   }
 
   playBtn.setAttribute('aria-label', ms.isPlaying ? 'Pause' : 'Play');
@@ -430,27 +508,35 @@ function renderSearchResults(listEl, results, { onPlayNow, onQueueAdd, disabled 
   }
 }
 
-function renderRemoteQueue(queue, currentIndex, interactive) {
-  $('remote-queue-count').textContent = String(queue.length);
-  const listEl = $('remote-queue-list');
+function renderQueueList(listEl, countEl, queue, currentIndex, { interactive, onPlayIndex, onRemove }) {
+  countEl.textContent = String(queue.length);
   listEl.replaceChildren();
   if (queue.length === 0) {
     const empty = document.createElement('li');
     empty.className = 'remote-empty';
-    empty.textContent = 'Queue is empty. Search above to play songs on the host.';
+    empty.textContent = 'Queue is empty. Search or pick a suggestion to play songs.';
     listEl.appendChild(empty);
     return;
   }
   queue.forEach((track, idx) => {
     const li = document.createElement('li');
     li.className = `track-row ${idx === currentIndex ? 'is-current' : ''}`;
+    li.dataset.index = String(idx);
+
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'drag-handle';
+    handle.textContent = '⠿';
+    handle.setAttribute('aria-label', `Drag to reorder ${track.title || 'track'}`);
+    handle.disabled = !interactive || queue.length < 2;
 
     const meta = document.createElement('div');
     meta.className = 'track-meta';
     const title = document.createElement('strong');
     title.textContent = idx === currentIndex ? `▶ ${track.title || track.videoId}` : (track.title || track.videoId);
     const sub = document.createElement('span');
-    sub.textContent = track.artist || 'YouTube';
+    const artistLabel = track.artist || 'YouTube';
+    sub.textContent = track.addedBy ? `${artistLabel} · added by ${track.addedBy}` : artistLabel;
     meta.append(title, sub);
 
     const actions = document.createElement('div');
@@ -462,7 +548,7 @@ function renderRemoteQueue(queue, currentIndex, interactive) {
       playBtn.className = 'btn btn-secondary btn-sm';
       playBtn.textContent = 'Play';
       playBtn.disabled = !interactive;
-      playBtn.addEventListener('click', () => remoteController?.sendQueueCommand('queuePlayIndex', { index: idx }));
+      playBtn.addEventListener('click', () => onPlayIndex(idx));
       actions.appendChild(playBtn);
     }
 
@@ -472,12 +558,80 @@ function renderRemoteQueue(queue, currentIndex, interactive) {
     rmBtn.textContent = '×';
     rmBtn.setAttribute('aria-label', `Remove ${track.title || 'track'}`);
     rmBtn.disabled = !interactive;
-    rmBtn.addEventListener('click', () => remoteController?.sendQueueCommand('queueRemove', { index: idx }));
+    rmBtn.addEventListener('click', () => onRemove(idx));
     actions.appendChild(rmBtn);
 
-    li.append(meta, actions);
+    li.append(handle, meta, actions);
     listEl.appendChild(li);
   });
+}
+
+async function fetchSuggestions(videoId, excludeIds = [], force = false) {
+  const cacheKey = videoId || '__starter__';
+  if (!force && suggestionCache.has(cacheKey)) {
+    return suggestionCache.get(cacheKey);
+  }
+  const params = new URLSearchParams();
+  if (videoId) params.set('videoId', videoId);
+  if (excludeIds.length > 0) params.set('exclude', excludeIds.join(','));
+  const res = await fetch(`/api/suggestions?${params.toString()}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Suggestions failed');
+  const list = Array.isArray(data.suggestions) ? data.suggestions : [];
+  suggestionCache.set(cacheKey, list);
+  return list;
+}
+
+function syncSuggestionsPanel({ panel, queue, queueIndex, interactive, onPlayNow, onQueueAdd, force = false }) {
+  const listEl = $(panel === 'host' ? 'host-suggestions-list' : 'remote-suggestions-list');
+  const statusEl = $(panel === 'host' ? 'host-suggestions-status' : 'remote-suggestions-status');
+  const currentVideoId = queueIndex >= 0 && queue[queueIndex] ? queue[queueIndex].videoId : '';
+  const seedKey = currentVideoId || '__starter__';
+  const queuedIds = new Set(queue.map((t) => t.videoId));
+
+  const renderCached = (items) => {
+    const filtered = items.filter((t) => !queuedIds.has(t.videoId)).slice(0, 6);
+    if (filtered.length === 0) {
+      statusEl.textContent = 'Click Refresh for more suggestions.';
+      statusEl.hidden = false;
+      listEl.hidden = true;
+      return;
+    }
+    statusEl.hidden = true;
+    renderSearchResults(listEl, filtered, {
+      onPlayNow,
+      onQueueAdd,
+      disabled: !interactive,
+    });
+  };
+
+  const prevKey = panel === 'host' ? lastHostSuggestionKey : lastRemoteSuggestionKey;
+  if (!force && prevKey === seedKey) {
+    renderCached(panel === 'host' ? latestHostSuggestions : latestRemoteSuggestions);
+    return;
+  }
+
+  if (panel === 'host') lastHostSuggestionKey = seedKey;
+  else lastRemoteSuggestionKey = seedKey;
+
+  statusEl.textContent = currentVideoId ? 'Finding similar songs…' : 'Loading music suggestions…';
+  statusEl.hidden = false;
+
+  fetchSuggestions(currentVideoId, Array.from(queuedIds), force)
+    .then((items) => {
+      if (panel === 'host') {
+        if (lastHostSuggestionKey !== seedKey) return;
+        latestHostSuggestions = items;
+      } else {
+        if (lastRemoteSuggestionKey !== seedKey) return;
+        latestRemoteSuggestions = items;
+      }
+      renderCached(items);
+    })
+    .catch(() => {
+      statusEl.textContent = 'Suggestions unavailable right now.';
+      statusEl.hidden = false;
+    });
 }
 
 async function runSearch(query) {
@@ -499,9 +653,15 @@ function enterRemoteMode(prefillRoom = '') {
     onConnectionChange: (connected) => remoteController?.handleConnectionChange(connected),
   });
 
+  const storedName = getStoredUserName();
+  const nameInput = $('remote-name-input');
+  if (nameInput && !nameInput.value && storedName) {
+    nameInput.value = storedName;
+  }
+
   remoteController = new RemoteController({
     transport,
-    deviceName: detectDeviceName(),
+    deviceName: storedName || detectDeviceName(),
     onStateChange: renderRemoteState,
   });
 
@@ -519,6 +679,10 @@ function teardownActiveMode() {
   sessionToken += 1;
   isSeekDragging = false;
   isVolDragging = false;
+  isHostQueueDragging = false;
+  isRemoteQueueDragging = false;
+  lastHostSuggestionKey = null;
+  lastRemoteSuggestionKey = null;
   if (hostController) {
     hostController.stop();
     hostController = null;
@@ -614,6 +778,63 @@ function bindEvents() {
     remoteController?.sendQueueCommand('queueClear');
   });
 
+  $('btn-host-queue-clear').addEventListener('click', () => {
+    hostController?.runLocalGuestCommand({ action: 'queueClear' });
+  });
+
+  $('btn-host-refresh-suggestions').addEventListener('click', () => {
+    const ms = hostController?.state?.mediaState;
+    if (!ms) return;
+    syncSuggestionsPanel({
+      panel: 'host',
+      queue: ms.queue,
+      queueIndex: ms.queueIndex,
+      interactive: true,
+      onPlayNow: (track) => hostController?.runLocalGuestCommand({ action: 'queuePlayNow', track }),
+      onQueueAdd: (track) => hostController?.runLocalGuestCommand({ action: 'queueAdd', track }),
+      force: true,
+    });
+  });
+
+  $('btn-remote-refresh-suggestions').addEventListener('click', () => {
+    const s = remoteController?.state;
+    if (!s) return;
+    const interactive = s.joined && s.hostEnabled && !s.hostDisconnected && !s.kicked;
+    syncSuggestionsPanel({
+      panel: 'remote',
+      queue: s.mediaState.queue,
+      queueIndex: s.mediaState.queueIndex,
+      interactive,
+      onPlayNow: (track) => remoteController?.sendQueueCommand('queuePlayNow', { track }),
+      onQueueAdd: (track) => remoteController?.sendQueueCommand('queueAdd', { track }),
+      force: true,
+    });
+  });
+
+  enableQueueDragReorder($('remote-queue-list'), {
+    onDragStateChange: (active) => {
+      isRemoteQueueDragging = active;
+      if (!active && remoteController?.state) {
+        renderRemoteState(remoteController.state);
+      }
+    },
+    onReorder: (from, to) => {
+      remoteController?.sendQueueCommand('queueMove', { from, to });
+    },
+  });
+
+  enableQueueDragReorder($('host-queue-list'), {
+    onDragStateChange: (active) => {
+      isHostQueueDragging = active;
+      if (!active && hostController?.state) {
+        renderHostState(hostController.state);
+      }
+    },
+    onReorder: (from, to) => {
+      hostController?.runLocalGuestCommand({ action: 'queueMove', from, to });
+    },
+  });
+
   const setupDrawer = $('host-setup-drawer');
   setupDrawer?.querySelector('summary')?.addEventListener('click', () => {
     setupDrawer.dataset.userToggled = 'true';
@@ -633,6 +854,11 @@ function bindEvents() {
 
   $('remote-join-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
+    const displayName = $('remote-name-input').value.trim();
+    if (displayName) {
+      saveUserName(displayName);
+      remoteController?.setDeviceName(displayName);
+    }
     const code = $('remote-code-input').value;
     remoteController?.joinRoom(code);
   });

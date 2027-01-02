@@ -9,7 +9,7 @@ Starts with **YouTube Music** (`https://music.youtube.com`) via a pluggable Site
 - **Pure Webapp Remote (Phone):** Responsive dark-glass PWA UI — scan the QR code or enter the 6-character pairing code to control Play/Pause, Next/Previous, Scrubbable Seek, Volume, and Mute.
 - **Dual-Mode Desktop Host:**
   - **Extension Mode:** Controls your real `music.youtube.com` tab on signed-in browsers (Chrome, Chromebook, Edge, Brave, Vivaldi, Firefox).
-  - **Built-In Guest Player Mode (Zero Extension):** Plays YouTube tracks directly inside the Host tab with phone song search, YouTube link pasting, and a shared Up Next queue — works even in **Chromebook Guest Mode** or any borrowed browser with zero installs!
+  - **Built-In Guest Player Mode (Zero Extension):** Plays YouTube tracks directly inside the Host tab with phone song search, YouTube link pasting, **drag-to-reorder Up Next queue** (touch + mouse), **multi-user collaborative control** (display names, `added by` tags, live activity feed), and **YouTube Music Radio suggestions** — works even in **Chromebook Guest Mode** or any borrowed browser with zero installs!
 - **Opt-In Desktop Host Mode:** Remote control starts **OFF** by default and stops immediately when you toggle it OFF or close the Host tab.
 - **Cross-Browser Manifest V3 Extension:** Works unpacked (free, no Chrome Developer account needed) across Chrome, Chromebook, Edge, Brave, Opera, Vivaldi, and Firefox.
 - **Hybrid Same-Wi-Fi Transport:** Pairs via local WebSockets and automatically upgrades to a direct LAN WebRTC DataChannel (`Wi-Fi P2P`) with seamless WebSocket fallback (`Wi-Fi Relay`).
